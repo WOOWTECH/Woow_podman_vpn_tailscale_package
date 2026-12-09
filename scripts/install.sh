@@ -115,6 +115,14 @@ ql_env_ensure "$REPO/config/woow-tailscale.env.example" "$TS_INSTALL_ENV"
 created=$QL_ENV_CREATED
 ql_env_ensure "$REPO/config/node/tailscale.env.example" "$TS_NODE_ENV"
 created=$((created + QL_ENV_CREATED))
+# The Cockpit settings page (Tools > Applications > Tailscale > Settings) finds this checkout
+# through package-dir and runs scripts/settings.py from it as this account; the fields are in
+# config/settings.json. Written on every run, before a first run stops for review, so the page
+# can already fill in TS_HOSTNAME and TS_AUTHKEY at that point.
+if ! dry; then
+  (umask 077 && printf '%s\n' "$REPO" >"$TS_PACKAGE_DIR_FILE.tmp" && mv -f "$TS_PACKAGE_DIR_FILE.tmp" "$TS_PACKAGE_DIR_FILE") \
+    || ql_warn "could not record this checkout in $TS_PACKAGE_DIR_FILE; the Cockpit settings page will not find it"
+fi
 if [[ -n $state_dir_opt ]]; then
   [[ $state_dir_opt == /* || $state_dir_opt == '%h'/* ]] || ql_die "--state-dir needs an absolute path (or one starting with %h)"
   state_dir_opt=${state_dir_opt%/}

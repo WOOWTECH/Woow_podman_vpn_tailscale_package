@@ -137,9 +137,31 @@ has them, and so does CI for the examples.
 | `TS_UDP_PORT` | `41641` | WireGuard port — one node per host per port |
 | `TS_WEB_UI` | `false` | `tailscale web`, the node's own admin UI (see below) |
 | `TS_EXTRA_UP_ARGS`, `TS_EXTRA_TAILSCALED_ARGS`, `TS_LOG_LEVEL` | *(empty)*, *(empty)*, `info` | passthrough |
+| `TS_NO_LOGS_NO_SUPPORT` | `false` | `true` = upload no diagnostic logs to Tailscale (the same as `tailscaled --no-logs-no-support`; tailscaled reads the variable itself), which also means no support from Tailscale |
 
 `TS_USERSPACE_NETWORKING` and `TS_WEB_LISTEN` are **forced by the unit** and ignored in
 this file: podman's `--env` wins over `--env-file`.
+
+### The Cockpit settings page
+
+Once installed, the Settings tab of Cockpit's Tools → Applications → Tailscale edits the
+node settings (it needs a Cockpit with the settings protocol v2). Every `install.sh` run
+records this checkout in `~/.config/woow-tailscale/package-dir`; Cockpit runs
+`scripts/settings.py` from it as this account, and the fields are listed in
+`config/settings.json`. The shared engine, `scripts/lib/woow_app_settings.py`, is
+byte-identical to the canonical copy in Woow_cockpit `app-settings/`: do not edit it.
+
+| Fields | Keys | Applied by |
+|---|---|---|
+| control server, node name | `TS_LOGIN_SERVER`, `TS_HOSTNAME` | re-running the installer (`scripts/settings-install.sh` → `install.sh`); the page asks for a confirmation, and only a confirmed change gets `--allow-identity-change` |
+| pairing key | `TS_AUTHKEY` | restarting the node; the value is never shown, and it can be cleared on the page once the node is logged in |
+| tags, accept DNS, accept routes, advertise routes, advertise exit node, use exit node, no log upload, log level | `TS_TAGS`, `TS_ACCEPT_DNS`, `TS_ACCEPT_ROUTES`, `TS_ADVERTISE_ROUTES`, `TS_ADVERTISE_EXIT_NODE`, `TS_EXIT_NODE`, `TS_NO_LOGS_NO_SUPPORT`, `TS_LOG_LEVEL` | restarting the node if it runs (a stopped node reads them when it starts) |
+
+The page writes `~/.config/woow-tailscale/tailscale.env` (kept 0600, only the lines of the
+keys it sets change) and applies in the background as
+`woow-tailscale-settings-apply.service`, logging to
+`~/.local/state/woow-tailscale/settings-apply.log` (field names only, never values). This
+node is usually a management path too: a restart drops sessions through it for a few seconds.
 
 ### The state directory
 
@@ -391,20 +413,26 @@ quadlet/
 config/
   woow-tailscale.env.example -> ~/.config/woow-tailscale/woow-tailscale.env (0600)
   node/tailscale.env.example -> ~/.config/woow-tailscale/tailscale.env      (0600, podman reads it)
+  settings.json              the fields of the Cockpit settings page (settings protocol v2)
 scripts/
   install.sh upgrade.sh uninstall.sh backup.sh restore.sh migrate-legacy.sh
   common.sh render-args.sh watchdog.sh
+  settings.py                entry point of the Cockpit settings page (only runs the engine below)
+  settings-install.sh        the installer that page runs: --allow-identity-change only when confirmed
   lib/quadlet-lib.sh         vendored WOOWTECH Quadlet library (do not edit; CI checks its hash)
+  lib/woow_app_settings.py   vendored settings engine (Woow_cockpit app-settings/ 2.0.1; do not edit; tested by hash)
 tests/
   dryrun.sh dryrun.local.sh  render + quadlet -dryrun + systemd-analyze verify (CI)
   smoke.sh                   post-install checks on a real host
   detached-env.sh            the transient units carry the environment they need (CI)
+  app-settings.py            the settings page contract, with fake systemctl/systemd-run/podman (CI)
   fixtures/                  per-host variants for the dry-run
 Containerfile entrypoint.sh  the image: pinned upstream base + the env-driven entrypoint
 examples/nginx-basic-auth.conf  putting auth in front of 127.0.0.1:8089
 docs/history/HANDOFF-v1.md   the retired compose + bridge + Caddy design, kept as history
-.github/workflows/           quadlet-ci.yml (dry-run, shellcheck), scripts.yml (detached env),
-                             image.yml (build + version gate)
+.github/workflows/           quadlet-ci.yml (dry-run, shellcheck), scripts.yml (detached env,
+                             settings page), image.yml (build + version gate)
+CHANGELOG.md                 the change log (shown in Cockpit's Documents tab, in Chinese)
 ```
 
 ## Sibling repositories

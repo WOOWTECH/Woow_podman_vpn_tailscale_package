@@ -128,9 +128,29 @@ podman logs woow-tailscale 2>&1 | grep -m1 -A2 'To authenticate'
 | `TS_UDP_PORT` | `41641` | WireGuard 連接埠 — 一台主機一個埠只能有一個節點 |
 | `TS_WEB_UI` | `false` | `tailscale web`，節點自己的管理介面（見下） |
 | `TS_EXTRA_UP_ARGS`、`TS_EXTRA_TAILSCALED_ARGS`、`TS_LOG_LEVEL` | *(空)*、*(空)*、`info` | 直接傳遞 |
+| `TS_NO_LOGS_NO_SUPPORT` | `false` | `true` = 不把診斷記錄上傳到 Tailscale（與 `tailscaled --no-logs-no-support` 相同，tailscaled 自己讀這個變數），也就不能向 Tailscale 官方申請支援 |
 
 `TS_USERSPACE_NETWORKING` 與 `TS_WEB_LISTEN` **由 unit 強制指定**，寫在這個檔案裡沒有用：
 podman 的 `--env` 優先於 `--env-file`。
+
+### Cockpit 設定分頁
+
+安裝後，Cockpit「工具 → 應用軟體 → Tailscale」的「設定」分頁可以直接改節點設定（需要支援設定協定
+v2 的 Cockpit 版本）。`install.sh` 每次執行都把這個 checkout 的路徑寫進
+`~/.config/woow-tailscale/package-dir`，Cockpit 以這個帳號執行 `scripts/settings.py`，欄位清單在
+`config/settings.json`；共用的設定引擎 `scripts/lib/woow_app_settings.py` 與 Woow_cockpit
+`app-settings/` 的正本逐位元組相同，請勿修改。
+
+| 欄位 | 鍵 | 生效方式 |
+|---|---|---|
+| 控制伺服器、節點名稱 | `TS_LOGIN_SERVER`、`TS_HOSTNAME` | 重新執行安裝程式（`scripts/settings-install.sh` → `install.sh`）；要在頁面上再次確認，確認後才帶 `--allow-identity-change` |
+| 配對金鑰 | `TS_AUTHKEY` | 重新啟動節點；值不會顯示，登入成功後可在頁面上清除 |
+| 標籤、接受 DNS、接受路由、宣告子網路由、作為出口節點、使用出口節點、不上傳診斷記錄、記錄等級 | `TS_TAGS`、`TS_ACCEPT_DNS`、`TS_ACCEPT_ROUTES`、`TS_ADVERTISE_ROUTES`、`TS_ADVERTISE_EXIT_NODE`、`TS_EXIT_NODE`、`TS_NO_LOGS_NO_SUPPORT`、`TS_LOG_LEVEL` | 重新啟動正在執行的節點（停止中的節點下次啟動時才讀到） |
+
+頁面把值寫進 `~/.config/woow-tailscale/tailscale.env`（維持 0600，只改設定到的那幾行），
+再以 `woow-tailscale-settings-apply.service` 在背景套用，紀錄在
+`~/.local/state/woow-tailscale/settings-apply.log`（只記欄位名稱，不記值）。這個節點多半也是管理
+通道：重新啟動時，經由它的 tailnet 連線會中斷幾秒。
 
 ### state 目錄
 
@@ -317,22 +337,28 @@ quadlet/
 config/
   woow-tailscale.env.example -> ~/.config/woow-tailscale/woow-tailscale.env (0600)
   node/tailscale.env.example -> ~/.config/woow-tailscale/tailscale.env      (0600，podman 會讀)
+  settings.json              Cockpit 設定分頁的欄位清單（設定協定 v2）
 scripts/
   install.sh upgrade.sh uninstall.sh backup.sh restore.sh migrate-legacy.sh
   common.sh render-args.sh watchdog.sh
+  settings.py                Cockpit 設定分頁的入口（只是呼叫下面的引擎）
+  settings-install.sh        設定分頁執行的安裝程式：確認過的身分變更才帶 --allow-identity-change
   lib/quadlet-lib.sh         內嵌的 WOOWTECH Quadlet 函式庫（請勿修改；CI 會檢查雜湊）
   lib/quadlet-lib.versions   版本帳本；tests/lib-version.sh 驗證上面那份函式庫
                              真的是它自稱的版本（CI）
+  lib/woow_app_settings.py   內嵌的設定引擎（Woow_cockpit app-settings/ 2.0.1；請勿修改；測試會檢查雜湊）
 tests/
   dryrun.sh dryrun.local.sh  render + quadlet -dryrun + systemd-analyze verify（CI）
   smoke.sh                   實機安裝後檢查
   detached-env.sh            transient unit 有帶到該帶的環境變數（CI）
+  app-settings.py            設定分頁的協定測試：假的 systemctl／systemd-run／podman（CI）
   fixtures/                  dry-run 用的各主機變體
 Containerfile entrypoint.sh  映像：釘版的上游 base + env 驅動的 entrypoint
 examples/nginx-basic-auth.conf  在 127.0.0.1:8089 前面加認證
 docs/history/HANDOFF-v1.md   已退役的 compose + bridge + Caddy 設計，保留為歷史
-.github/workflows/           quadlet-ci.yml（dry-run、shellcheck）、scripts.yml（detached 環境）、
-                             image.yml（建置與版本檢查）
+.github/workflows/           quadlet-ci.yml（dry-run、shellcheck）、scripts.yml（detached 環境、
+                             設定分頁）、image.yml（建置與版本檢查）
+CHANGELOG.md                 變更紀錄（Cockpit「相關文件」分頁會顯示）
 ```
 
 ## 姊妹倉

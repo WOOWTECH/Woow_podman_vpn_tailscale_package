@@ -1,0 +1,158 @@
+{
+  "schema": 2,
+  "app": "woow-tailscale",
+  "title": "Tailscale",
+  "env_file": ".config/woow-tailscale/tailscale.env",
+  "quadlet_app": "woow-tailscale",
+  "version": [
+    {"image_tag": "quadlet/woow-tailscale.container"},
+    {"changelog": "CHANGELOG.md"},
+    {"git": "describe"}
+  ],
+  "docs": {
+    "guide": "README_zh-TW.md",
+    "changelog": "CHANGELOG.md",
+    "homepage": "https://github.com/WOOWTECH/Woow_podman_vpn_tailscale_package"
+  },
+  "units": ["woow-tailscale.service"],
+  "install": {
+    "argv": ["scripts/settings-install.sh"]
+  },
+  "apply_timeout": 1800,
+  "fields": [
+    {
+      "key": "login_server",
+      "label": "控制伺服器",
+      "description": "這台主機連入的 Tailscale 控制伺服器。留空＝官方 Tailscale；使用自架 Headscale 時填 Headscale 的 server_url（例如 http://<主機 IP>:28080 或對外 HTTPS／ngrok 網址），不要填 Headplane 管理介面的網址。格式要是 https://主機 或 http://主機:埠。換網址＝這台節點登出並在新的控制伺服器登記成新機器（新的 tailnet IP）；「配對金鑰」若是舊控制伺服器的，請一併換掉或清除。儲存後會重新執行安裝程式並重新啟動節點（約一分鐘）。",
+      "type": "url",
+      "schemes": ["http", "https"],
+      "placeholder": "https://headscale.example.com",
+      "default": "",
+      "confirm_change": "改控制伺服器會讓這台節點登出，並在新的控制伺服器重新登記：新的節點金鑰與 tailnet IP，tailscale serve 轉發設定會消失，原控制伺服器上的舊登記不會自動刪除。若你正透過這台節點的 tailnet 位址連線，連線會中斷。新的控制伺服器要用新的配對金鑰，或從節點記錄裡的登入網址核准。確定要變更？",
+      "apply": "install",
+      "env": "TS_LOGIN_SERVER"
+    },
+    {
+      "key": "hostname",
+      "label": "節點名稱",
+      "description": "這台節點在 tailnet 上顯示的名稱（英文字母、數字與連字號，最多 63 個字元）；不能用範例值 woow-node（安裝程式會拒絕）。已登入的節點改名時，安裝程式會當成身分變更處理。儲存後會重新執行安裝程式並重新啟動節點（約一分鐘）。",
+      "type": "text",
+      "pattern": "(?!woow-node$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?",
+      "maxlength": 63,
+      "placeholder": "woow-office",
+      "required": true,
+      "confirm_change": "已登入的節點改名時，安裝程式會當成身分變更處理（以 --allow-identity-change 執行）：節點會以新名稱重新登記，可能拿到新的 tailnet IP，tailscale serve 轉發設定可能消失，用舊名稱連線的設定要改。若你正透過這台節點的 tailnet 位址連線，連線會中斷。尚未登入的節點不受影響。確定要變更？",
+      "apply": "install",
+      "env": "TS_HOSTNAME"
+    },
+    {
+      "key": "auth_key",
+      "label": "配對金鑰",
+      "description": "選填，只在節點需要登入時使用（第一次登入，或換控制伺服器之後）：官方 Tailscale 用 tskey-auth-…；Headscale 用 Headplane「Settings → Manage Auth Keys」建立的 pre-auth key（選擇裝置歸屬者、保持 Reusable 關閉）。勿貼 Headscale 管理 API key。已登入的節點不會用新 key。登入成功後請清除這一欄：節點身分存在 state 目錄，不在這把 key。留空＝改從節點記錄裡的登入網址核准（podman logs woow-tailscale）。存在權限 0600 的 ~/.config/woow-tailscale/tailscale.env，不會顯示。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "password",
+      "clearable": true,
+      "apply": "runtime",
+      "env": "TS_AUTHKEY",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "tags",
+      "label": "標籤",
+      "description": "逗號分隔的 tag:<名稱>（例如 tag:server），登入時以 --advertise-tags 生效；已登入的節點改標籤通常要重新登入。使用前要先在 tailnet 的 ACL 設定 tagOwners。使用 Headscale 時請留空：Headscale 不接受節點用 pre-auth key 登入時自己要求的標籤，帶了會被登出；要帶 tag，請在 Headplane 建 pre-auth key 時就指定。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "text",
+      "pattern": "tag:[A-Za-z][A-Za-z0-9-]*(,tag:[A-Za-z][A-Za-z0-9-]*)*",
+      "maxlength": 1024,
+      "placeholder": "tag:server",
+      "default": "",
+      "apply": "runtime",
+      "env": "TS_TAGS",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "accept_dns",
+      "label": "接受 DNS",
+      "description": "套用 tailnet 管理主控台 DNS 頁設定的 DNS（包含 MagicDNS）。預設開啟。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "boolean",
+      "default": true,
+      "apply": "runtime",
+      "env": "TS_ACCEPT_DNS",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "accept_routes",
+      "label": "接受路由",
+      "description": "接受 tailnet 中其他節點宣告的子網路由。預設開啟。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "boolean",
+      "default": true,
+      "apply": "runtime",
+      "env": "TS_ACCEPT_ROUTES",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "advertise_routes",
+      "label": "宣告子網路由",
+      "description": "把這台主機連得到的子網路宣告給 tailnet 其他裝置（逗號分隔的 CIDR，例如 192.168.2.0/24），讓它們經由這台節點連進去；宣告後要到管理主控台核准路由。本套件以 userspace 模式執行，吞吐量低於 kernel 模式；不支援 HA 外掛的 local_subnets 自動偵測。留空＝不宣告。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "text",
+      "pattern": "((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/(3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))(,((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/(3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}/(12[0-8]|1[01][0-9]|[1-9]?[0-9])))*",
+      "maxlength": 1024,
+      "placeholder": "192.168.2.0/24",
+      "default": "",
+      "apply": "runtime",
+      "env": "TS_ADVERTISE_ROUTES",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "advertise_exit_node",
+      "label": "作為出口節點",
+      "description": "把這台節點宣告為出口節點（exit node）：tailnet 其他裝置可以選擇讓所有對外網路流量經由這台主機送出，就像一般的 VPN。宣告後要到管理主控台核准。不能和「使用出口節點」同時設定。預設關閉。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "boolean",
+      "default": false,
+      "apply": "runtime",
+      "env": "TS_ADVERTISE_EXIT_NODE",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "exit_node",
+      "label": "使用出口節點",
+      "description": "指定 tailnet 中另一個節點當這台節點的出口節點：填它的 tailnet IP 或 MagicDNS 名稱，或 auto:any 自動選擇。不能和「作為出口節點」同時開啟。本套件以 userspace 模式執行，主機本身的網路連線不經過 tailscale，不會因此改走出口節點。留空＝不使用。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "text",
+      "pattern": "auto:any|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}|[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?",
+      "maxlength": 253,
+      "placeholder": "100.64.0.1",
+      "default": "",
+      "apply": "runtime",
+      "env": "TS_EXIT_NODE",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "no_logs",
+      "label": "不上傳診斷記錄到 Tailscale",
+      "description": "開啟時節點不把診斷記錄上傳到 Tailscale 公司（tailscaled 的 --no-logs-no-support，以環境變數 TS_NO_LOGS_NO_SUPPORT 設定）；關閉才能向 Tailscale 官方申請支援。預設關閉（維持原本行為）。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "boolean",
+      "default": false,
+      "apply": "runtime",
+      "env": "TS_NO_LOGS_NO_SUPPORT",
+      "restart": ["woow-tailscale.service"]
+    },
+    {
+      "key": "log_level",
+      "label": "記錄等級",
+      "description": "節點的記錄詳細程度。debug 與 trace 會讓 tailscaled 以 --verbose=1／2 輸出更多記錄，排查問題時暫時使用；其他等級維持 tailscaled 的預設輸出。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "type": "select",
+      "options": [
+        {"value": "trace", "label": "trace（最詳細）"},
+        {"value": "debug", "label": "debug（除錯）"},
+        {"value": "info", "label": "info（一般資訊）"},
+        {"value": "notice", "label": "notice（通知）"},
+        {"value": "warning", "label": "warning（警告）"},
+        {"value": "error", "label": "error（錯誤）"},
+        {"value": "fatal", "label": "fatal（嚴重錯誤）"}
+      ],
+      "default": "info",
+      "required": true,
+      "apply": "runtime",
+      "env": "TS_LOG_LEVEL",
+      "restart": ["woow-tailscale.service"]
+    }
+  ]
+}

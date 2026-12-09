@@ -14,6 +14,9 @@ TS_UNIT=woow-tailscale.service
 TS_INSTALL_ENV=$HOME/.config/woow-tailscale/woow-tailscale.env
 # shellcheck disable=SC2034
 TS_NODE_ENV=$HOME/.config/woow-tailscale/tailscale.env
+# The checkout the Cockpit settings page runs scripts/settings.py from (written by install.sh).
+# shellcheck disable=SC2034
+TS_PACKAGE_DIR_FILE=$HOME/.config/woow-tailscale/package-dir
 # Settings the unit forces, or that belonged to the removed Caddy sidecar: never copied
 # into the node env file by scripts/migrate-legacy.sh.
 # shellcheck disable=SC2034
