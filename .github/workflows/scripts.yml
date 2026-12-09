@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # The Cockpit settings page (settings protocol v2): the vendored engine is the released
-      # 2.0.1, config/settings.json passes its validation, and get / apply / the background run
+      # 2.0.2, config/settings.json passes its validation, and get / apply / the background run
       # behave as the page expects, against fake systemctl, systemd-run and podman in a
       # throwaway HOME. Also pins the identity guard: scripts/settings-install.sh passes
       # --allow-identity-change only for a confirmed login_server or hostname change.

@@ -346,7 +346,7 @@ scripts/
   lib/quadlet-lib.sh         內嵌的 WOOWTECH Quadlet 函式庫（請勿修改；CI 會檢查雜湊）
   lib/quadlet-lib.versions   版本帳本；tests/lib-version.sh 驗證上面那份函式庫
                              真的是它自稱的版本（CI）
-  lib/woow_app_settings.py   內嵌的設定引擎（Woow_cockpit app-settings/ 2.0.1；請勿修改；測試會檢查雜湊）
+  lib/woow_app_settings.py   內嵌的設定引擎（Woow_cockpit app-settings/ 2.0.2；請勿修改；測試會檢查雜湊）
 tests/
   dryrun.sh dryrun.local.sh  render + quadlet -dryrun + systemd-analyze verify（CI）
   smoke.sh                   實機安裝後檢查

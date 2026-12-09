@@ -17,6 +17,7 @@
     重新執行 `install.sh`；其他欄位改完只重新啟動正在執行的節點。
   - `install.sh` 每次執行都把 checkout 路徑寫進 `~/.config/woow-tailscale/package-dir`
     （0600），Cockpit 靠它找到這個套件。
+- 設定引擎更新為 2.0.2（與 Woow_cockpit `app-settings/` 逐位元相同，測試釘住新的 SHA-256）：超過 2^53 的數字直接拒絕，不會再讓設定頁讀取失敗；podman 出錯時密碼欄顯示「無法確認」（`secret-unknown`），不再當成未設定，清除時也會拒絕；套用前先檢查整個請求與每個要改寫的 env 檔，之後的步驟失敗時逐項說明哪些已保存（`partial`），已保存的部分按「重新套用」即可生效；「重新套用」會再問一次原本要確認的事（`{"confirm": true}`）。測試用的假 podman 對不存在的 secret 改用 podman 自己的「no such secret」訊息回答。
 - **不上傳診斷記錄**：`tailscale.env` 新增 `TS_NO_LOGS_NO_SUPPORT`（tailscaled 自己讀這個變數，
   效果同 `--no-logs-no-support`）。預設 `false`，與先前版本相同：照常上傳。既有安裝的
   `tailscale.env` 沒有這一行時也是 `false`；`install.sh` 會提醒範例檔多了這個鍵。
