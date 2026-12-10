@@ -6,6 +6,8 @@
 
 ## 未發佈
 
+- Settings engine 2.0.3 candidate (Woow_cockpit commit `07c1731e0087e78274d846d540e377fc8159e379`): bound replay checks the observed run ID under the settings lock; new run IDs include random entropy. Legacy unbound replay remains available to old clients.
+
 ### 新增
 - **Cockpit 設定分頁（設定協定 v2）**：Cockpit「工具 → 應用軟體 → Tailscale → 設定」可以直接改
   控制伺服器、節點名稱、配對金鑰、標籤、接受 DNS、接受路由、宣告子網路由、作為出口節點、
