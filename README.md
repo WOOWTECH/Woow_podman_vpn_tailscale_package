@@ -420,7 +420,7 @@ scripts/
   settings.py                entry point of the Cockpit settings page (only runs the engine below)
   settings-install.sh        the installer that page runs: --allow-identity-change only when confirmed
   lib/quadlet-lib.sh         vendored WOOWTECH Quadlet library (do not edit; CI checks its hash)
-  lib/woow_app_settings.py   vendored settings engine (Woow_cockpit app-settings/ 2.0.3; do not edit; tested by hash)
+  lib/woow_app_settings.py   vendored settings engine (Woow_cockpit app-settings/ 2.0.4; do not edit; tested by hash)
 tests/
   dryrun.sh dryrun.local.sh  render + quadlet -dryrun + systemd-analyze verify (CI)
   smoke.sh                   post-install checks on a real host
