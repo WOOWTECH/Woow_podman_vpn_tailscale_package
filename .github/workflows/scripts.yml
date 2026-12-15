@@ -64,3 +64,12 @@ jobs:
       # Exec*Pre/Post hooks or a drop-in must be refused.
       - name: Host-tree and lineage guards
         run: tests/host-tree.sh
+
+  native-ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ubuntu installer and legacy guards
+        run: |
+          scripts/install.sh --dry-run | grep 'kernel tailscale0'
+          python3 tests/ubuntu-native.py

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# scripts/install.sh: install or update the woow-tailscale node as a rootless Quadlet unit
+# Ubuntu: sudo scripts/install.sh [--dry-run | --stage]. See docs/ubuntu-native.md.
+# Legacy scripts/install.sh --podman: install or update the woow-tailscale node as a rootless Quadlet unit
 # (podman >= 4.4, systemd --user, linger). Idempotent: an unchanged re-run builds nothing
 # and restarts nothing. Run it as the account that owns the containers, never with sudo.
 #
-#   scripts/install.sh [--state-dir DIR] [--rebuild | --no-build] [--build-only]
+#   scripts/install.sh --podman [--state-dir DIR] [--rebuild | --no-build] [--build-only]
 #                      [--allow-identity-change] [--no-start] [--dry-run]
 #
 #   --state-dir DIR          record DIR as TS_STATE_DIR (the node's identity lives there)
@@ -22,6 +23,18 @@
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+# An Ubuntu host uses the official package. Only an explicit legacy choice
+# may enter the container installer, even in a non-root Cockpit session.
+if [[ ${1:-} == --podman ]]; then
+  shift
+elif grep -Eq '^ID="?ubuntu"?$' /etc/os-release 2>/dev/null; then
+  exec bash "$REPO/scripts/ubuntu-native.sh" "$@"
+fi
+if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock || -e /etc/default/tailscaled ]]; then
+  echo 'Native Tailscale detected. Refusing to start a second Podman node. See docs/ubuntu-native.md.' >&2
+  exit 1
+fi
+
 # Lineage guard, ahead of the library source on purpose: a host's pre-Quadlet deployment tree
 # (a hand-copied, non-git directory that often carries the same name as this repo) has no
 # scripts/lib/quadlet-lib.sh, so sourcing first would die with a bare "No such file or

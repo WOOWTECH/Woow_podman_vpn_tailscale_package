@@ -1,4 +1,25 @@
-# Woow Tailscale on rootless Podman（Quadlet）
+# Woow Tailscale 主機版
+
+[English](README.md) · **繁體中文** · [舊機切換與回復流程](docs/ubuntu-native.md)
+
+Ubuntu 主機預設從官方 stable 套件庫安裝。由 systemd 管理 tailscaled，主機程式可直接走
+`tailscale0`。請從獨立管理連線執行，先讀取腳本與安裝計畫。
+
+```bash
+scripts/install.sh --dry-run
+sudo scripts/install.sh
+# 僅初次註冊的新節點需要執行下一行
+sudo tailscale up --accept-dns=false --accept-routes=false
+ip addr show tailscale0
+tailscale status
+```
+
+現有 Podman 節點請先閱讀[同機切換與回復流程](docs/ubuntu-native.md)。
+Ubuntu 不會自動退回容器，也不要同時啟動兩個相同身分的節點。原生版以
+`sudo scripts/upgrade.sh` 跟隨官方 stable 套件更新。舊版 Cockpit 設定表單只適用於
+Quadlet，主機版請用 `sudo tailscale set`。以下容器映像版本與操作只適用舊版。
+
+## 舊版 Podman 安裝
 
 [![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.4%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
@@ -16,7 +37,7 @@ linger，崩潰後會自動拉起，重開機後也會回來。
 > `127.0.0.1:22`。這裡的每一個操作（安裝、升級、遷移）都可能切斷你正在用的連線：請加
 > `--watchdog`，並且從**另一條路徑**（Cloudflare tunnel、實體主控台、LAN）執行。
 
-> **Docker / compose 使用者：** 本倉從這個版本起只支援 Quadlet。最後一個含 `compose.yml`、
+> **Docker / compose 使用者：** 容器版只支援 Quadlet。最後一個含 `compose.yml`、
 > Caddy sidecar 與 bridge 網路 unit 的 commit 標記在
 > [`compose-final`](https://github.com/WOOWTECH/Woow_podman_vpn_tailscale_package/tree/compose-final)：
 > `git clone --branch compose-final https://github.com/WOOWTECH/Woow_podman_vpn_tailscale_package.git`。
@@ -35,7 +56,7 @@ linger，崩潰後會自動拉起，重開機後也會回來。
 | **監管** | Quadlet 產生的 `systemd --user` unit：`Restart=always`，健康檢查 `tailscale status --peers=false` |
 | **腳本** | install、upgrade（watchdog + 回滾）、backup、restore、uninstall，以及從 compose／手動部署遷移 |
 
-`scripts/install.sh` 在本機建置映像，所以 unit 用 `Pull=never`。
+`scripts/install.sh --podman` 在本機建置映像，所以 unit 用 `Pull=never`。
 推送與 quadlet 映像 tag 相同的 git tag（例如 `1.102.3-r2`）時，`.github/workflows/publish.yml`
 也會把 arm64 映像發佈到 `ghcr.io/woowtech/woow-tailscale`。每個 release 的說明記有 arm64
 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。
@@ -51,7 +72,7 @@ rootless Podman 無法對主機的 network namespace 授予 `NET_ADMIN`，所以
 - `tailscale serve` 的 TCP 轉發（存在 state 目錄裡）會送到 `127.0.0.1:<port>`；
 - subnet route 與 exit node 仍可用（走 netstack，吞吐量較低）。
 
-這是唯一支援的部署形式。被移除的 compose 設計用 bridge 網路、kernel 模式與 Caddy sidecar 做
+這一節只適用於舊版 Quadlet。被移除的 compose 設計用 bridge 網路、kernel 模式與 Caddy sidecar 做
 Basic auth：它要不到需要的 capability，而且 sidecar 會收到整個 env 檔，`TS_AUTHKEY` 也在裡面。
 
 ## 系統需求
@@ -68,14 +89,14 @@ Basic auth：它要不到需要的 capability，而且 sidecar 會收到整個 e
 ```bash
 git clone https://github.com/WOOWTECH/Woow_podman_vpn_tailscale_package.git
 cd Woow_podman_vpn_tailscale_package
-./scripts/install.sh
+./scripts/install.sh --podman
 ```
 
 第一次執行會建立兩個設定檔然後停下來，讓你編輯：
 
 ```bash
 $EDITOR ~/.config/woow-tailscale/tailscale.env      # 至少要填 TS_HOSTNAME
-./scripts/install.sh
+./scripts/install.sh --podman
 ```
 
 接著它會建置釘版映像、用設定檔算出 unit 內容（decision D2）、以 Quadlet generator 與
@@ -187,7 +208,7 @@ loopback 以外的 8089 視為失敗。
 ### userspace 模式下的 subnet router 與 exit node
 
 兩者都能用（走 netstack）。設定 `TS_ADVERTISE_ROUTES`（或 `TS_ADVERTISE_EXIT_NODE=true`）後重跑
-`./scripts/install.sh`，再到管理主控台核准路由。吞吐量會低於 kernel 模式的節點；流量大的 subnet
+`./scripts/install.sh --podman`，再到管理主控台核准路由。吞吐量會低於 kernel 模式的節點；流量大的 subnet
 router 請用專用主機跑 kernel 模式，不要用 rootless Podman。
 
 ### 一台主機跑多個節點
@@ -289,7 +310,7 @@ state 目錄——pi-web 的 `Volume=%h:/host%h` 把 `$HOME` 底下每個路徑�
 
 `migrate-legacy.sh` 接管名為 `woow-tailscale` 的容器（可用 `TS_CONTAINER=` 覆寫）。
 若找不到該名稱、但主機上跑著其他 `woow-tailscale*` 容器，腳本會**拒絕並指名該容器**，
-而且刻意**不**再建議執行 `scripts/install.sh`：在那種主機上 install.sh 會用同一組 tailnet
+而且刻意**不**再建議執行 `scripts/install.sh --podman`：在那種主機上 install.sh 會用同一組 tailnet
 身分再啟動**第二個** tailscale 節點，而其映像是本 repo 無法重現的。
 
 若 legacy unit 帶有 `ExecStartPre` / `ExecStartPost` / `ExecStopPost` 或 drop-in 目錄，也會拒絕。

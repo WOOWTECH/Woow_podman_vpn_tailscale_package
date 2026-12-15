@@ -6,6 +6,9 @@
 
 ## 未發佈
 
+- Ubuntu 安裝與升級預設使用官方 stable 套件、systemd 和 tailscale0。保留明確指定的
+  `--podman` 舊版入口，加入原生與容器衝突檢查以及同機切換、回復與 Serve 驗證說明。
+
 - Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.
 
 - Settings engine 2.0.3 candidate (Woow_cockpit commit `07c1731e0087e78274d846d540e377fc8159e379`): bound replay checks the observed run ID under the settings lock; new run IDs include random entropy. Legacy unbound replay remains available to old clients.

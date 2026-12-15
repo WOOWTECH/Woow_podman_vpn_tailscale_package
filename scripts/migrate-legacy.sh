@@ -46,6 +46,11 @@
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock || -e /etc/default/tailscaled ]]; then
+  echo 'Native Tailscale detected. Refusing to start a second Podman node. See docs/ubuntu-native.md.' >&2
+  exit 1
+fi
+
 # Lineage guard, ahead of the library source on purpose: a host's pre-Quadlet deployment tree
 # (a hand-copied, non-git directory that often carries the same name as this repo) has no
 # scripts/lib/quadlet-lib.sh, so sourcing first would die with a bare "No such file or
@@ -275,7 +280,7 @@ if [[ $mode == swap ]]; then
   else
     ql_info "legacy container captured into $B/legacy-container/$TS_CONTAINER and removed"
   fi
-  bash "$REPO/scripts/install.sh" --no-build || fail "install.sh failed"
+  bash "$REPO/scripts/install.sh" --podman --no-build || fail "install.sh failed"
   ql_wait_until 120 "the node to report Running" bash -c "[[ \$(podman exec $TS_CONTAINER sh -c 'tailscale status --json 2>/dev/null | jq -r .BackendState' 2>/dev/null) == Running ]]" \
     || fail "the node did not reach Running"
   now_ip=$(ts_node_ip "$TS_CONTAINER")
@@ -402,7 +407,7 @@ fi
 # On the capture path the rollback copy is written now, while the node is still up: a
 # container whose create command cannot be replayed is refused before any downtime.
 if [[ $STRATEGY == capture ]]; then ts_legacy_capture "$B" "$TS_CONTAINER"; fi
-bash "$REPO/scripts/install.sh" --build-only || ql_die "building $new_image failed; nothing else was changed"
+bash "$REPO/scripts/install.sh" --podman --build-only || ql_die "building $new_image failed; nothing else was changed"
 state_set DATE "$D"
 state_set STRATEGY "$STRATEGY"
 state_set PHASE prepared

@@ -16,6 +16,10 @@
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 
+if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock ]]; then
+  echo 'Quadlet settings cannot be applied to native Tailscale. Use sudo tailscale set.' >&2
+  exit 1
+fi
 args=()
 IFS=, read -r -a changed <<<"${WOOW_SETTINGS_CHANGES:-}"
 for key in "${changed[@]}"; do
@@ -26,5 +30,8 @@ for key in "${changed[@]}"; do
       ;;
   esac
 done
+if [[ -f "$HOME/.config/containers/systemd/woow-tailscale.container" ]]; then
+  args=(--podman "${args[@]}")
+fi
 printf '%s: running scripts/install.sh %s\n' "${0##*/}" "${args[*]}" >&2
 exec bash "$REPO/scripts/install.sh" "${args[@]}"

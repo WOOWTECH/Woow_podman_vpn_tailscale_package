@@ -12,6 +12,11 @@
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock || -e /etc/default/tailscaled ]]; then
+  echo 'Native Tailscale detected. Refusing to start a second Podman node. See docs/ubuntu-native.md.' >&2
+  exit 1
+fi
+
 # shellcheck source=lib/quadlet-lib.sh
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=common.sh

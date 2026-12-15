@@ -16,6 +16,16 @@
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+if grep -Eq '^ID="?ubuntu"?$' /etc/os-release 2>/dev/null; then
+  if [[ ! -e "$HOME/.config/containers/systemd/woow-tailscale.container" && ${1:-} != --watchdog-fire ]]; then
+    exec bash "$REPO/scripts/ubuntu-native.sh" "$@"
+  fi
+fi
+if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock || -e /etc/default/tailscaled ]]; then
+  echo 'Native Tailscale detected. Refusing to start a second Podman node. See docs/ubuntu-native.md.' >&2
+  exit 1
+fi
+
 # shellcheck source=lib/quadlet-lib.sh
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=common.sh
@@ -88,7 +98,7 @@ prev_ip=$(ts_node_ip "$TS_CONTAINER")
 if ((backup)); then
   bash "$REPO/scripts/backup.sh" >/dev/null || ql_die "backup failed; nothing was changed (use --no-backup to skip it)"
 fi
-bash "$REPO/scripts/install.sh" --build-only || ql_die "building $new_image failed; nothing was changed"
+bash "$REPO/scripts/install.sh" --podman --build-only || ql_die "building $new_image failed; nothing was changed"
 
 rb=$STATE/upgrade-$(date +%Y%m%d-%H%M%S)
 (umask 077 && mkdir -p "$rb")
@@ -101,7 +111,7 @@ if [[ -n $watchdog ]]; then
 fi
 
 ok=1
-bash "$REPO/scripts/install.sh" --no-build || ok=0
+bash "$REPO/scripts/install.sh" --podman --no-build || ok=0
 if ((ok)); then
   args=()
   [[ -n $prev_ip && $prev_ip != - ]] && args+=(--expect-ip "$prev_ip")

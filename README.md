@@ -1,4 +1,26 @@
-# Woow Tailscale on rootless Podman (Quadlet)
+# Woow Tailscale for Ubuntu
+
+**Ubuntu default** · [繁體中文](README_zh-TW.md) · [Migration and recovery](docs/ubuntu-native.md)
+
+On Ubuntu, install the official stable package as a systemd service. Host applications
+can then use the kernel `tailscale0` interface. Run from an independent console.
+
+```bash
+scripts/install.sh --dry-run
+sudo scripts/install.sh
+# New node only
+sudo tailscale up --accept-dns=false --accept-routes=false
+ip addr show tailscale0
+tailscale status
+```
+
+Already using Podman? Follow the [migration checklist](docs/ubuntu-native.md) first.
+Do not run two daemons with the same state. On Ubuntu the installer never falls back to
+a container. For a native upgrade run `sudo scripts/upgrade.sh`. APT tracks Tailscale
+stable independently of the legacy container tags. The old Cockpit form edits Quadlet
+environment files, so it does not manage native settings.
+
+## Legacy Podman installation
 
 [![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.4%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
@@ -37,7 +59,7 @@ node comes back after a crash and after a reboot.
 | **Supervision** | `systemd --user` units generated from Quadlet: `Restart=always`, health check `tailscale status --peers=false` |
 | **Scripts** | install, upgrade (watchdog + rollback), backup, restore, uninstall, and a migration from a compose/manual deployment |
 
-`scripts/install.sh` builds the image locally, so the unit carries `Pull=never`.
+`scripts/install.sh --podman` builds the image locally, so the unit carries `Pull=never`.
 The arm64 image is also published to `ghcr.io/woowtech/woow-tailscale` by
 `.github/workflows/publish.yml` when a git tag equal to the quadlet's image tag is pushed
 (e.g. `1.102.3-r2`). Each release's notes carry the arm64 manifest digest; pull by that
@@ -56,7 +78,7 @@ capabilities and no device, and everything that matters still works:
 - `tailscale serve` TCP forwards (kept in the state directory) reach `127.0.0.1:<port>`;
 - subnet routes and exit-node still work, through the netstack, at some cost in throughput.
 
-This is the primary and only supported path. The removed compose design used a bridge
+This section describes the legacy Quadlet path. The removed compose design used a bridge
 network, kernel mode and a Caddy sidecar for Basic auth; it needed capabilities it could
 not get, and the sidecar received the whole env file including `TS_AUTHKEY`.
 
@@ -74,14 +96,14 @@ not get, and the sidecar received the whole env file including `TS_AUTHKEY`.
 ```bash
 git clone https://github.com/WOOWTECH/Woow_podman_vpn_tailscale_package.git
 cd Woow_podman_vpn_tailscale_package
-./scripts/install.sh
+./scripts/install.sh --podman
 ```
 
 The first run creates the two settings files and stops, so you can edit them:
 
 ```bash
 $EDITOR ~/.config/woow-tailscale/tailscale.env      # at least TS_HOSTNAME
-./scripts/install.sh
+./scripts/install.sh --podman
 ```
 
 It then builds the pinned image, renders the unit from the settings (decision D2), checks
@@ -203,7 +225,7 @@ proxy made for `127.0.0.1:8088` must be changed to `8089` when you upgrade.
 ### Subnet router and exit node in userspace mode
 
 Both work through the netstack. Set `TS_ADVERTISE_ROUTES` (and/or
-`TS_ADVERTISE_EXIT_NODE=true`), re-run `./scripts/install.sh`, then approve the routes in
+`TS_ADVERTISE_EXIT_NODE=true`), re-run `./scripts/install.sh --podman`, then approve the routes in
 the admin console. Expect lower throughput than a kernel-mode node; for a busy subnet
 router use a dedicated host with kernel mode instead of rootless Podman.
 
@@ -358,7 +380,7 @@ used to be dropped. `--status` prints the effective allowlist.
 
 `migrate-legacy.sh` adopts the container named `woow-tailscale` (override with `TS_CONTAINER=`).
 Where that name is absent but another `woow-tailscale*` container is running, the script **refuses
-and names it**, and it deliberately does **not** suggest `scripts/install.sh`: on such a host
+and names it**, and it deliberately does **not** suggest `scripts/install.sh --podman`: on such a host
 install.sh would build and start a *second* tailscale node against the same tailnet identity, from
 an image this repo cannot reproduce.
 
