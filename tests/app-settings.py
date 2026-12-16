@@ -25,6 +25,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -426,11 +427,48 @@ WRAPPER = REPO / 'scripts/settings-install.sh'
 class IdentityGuard(unittest.TestCase):
     """scripts/settings-install.sh: --allow-identity-change exactly when a confirmed identity field changed."""
 
+    def copy_wrapper(self, target):
+        # A throwaway HOME alone does not isolate the wrapper's host-wide probes.
+        # Redirect only the copied script, as in tests/ubuntu-native.py.
+        script = WRAPPER.read_text(encoding='utf-8')
+        for probe in ('/usr/sbin/tailscaled', '/run/tailscale/tailscaled.sock'):
+            self.assertEqual(script.count(probe), 1)
+            script = script.replace(probe, '"$HOME/fixture-host' + probe + '"')
+        target.write_text(script, encoding='utf-8')
+        target.chmod(0o755)
+
+    def test_native_tailscale_blocks_the_installer(self):
+        for probe in ('binary', 'socket'):
+            with self.subTest(probe=probe), socket.socket(socket.AF_UNIX) as sock:
+                box = Sandbox(self, fake_package=True)
+                self.copy_wrapper(box.package / 'scripts/settings-install.sh')
+                (box.package / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
+                fixture = box.home / 'fixture-host'
+                if probe == 'binary':
+                    native = fixture / 'usr/sbin/tailscaled'
+                    native.parent.mkdir(parents=True)
+                    native.touch(mode=0o755)
+                else:
+                    endpoint = fixture / 'run/tailscale/tailscaled.sock'
+                    endpoint.parent.mkdir(parents=True)
+                    # Keep the Unix socket address short even under a deep CI TMPDIR.
+                    previous = Path.cwd()
+                    try:
+                        os.chdir(endpoint.parent)
+                        sock.bind(endpoint.name)
+                    finally:
+                        os.chdir(previous)
+                proc = subprocess.run(['bash', str(box.package / 'scripts/settings-install.sh')],
+                                      env=box.env(WOOW_SETTINGS_CHANGES='hostname'), capture_output=True, timeout=10)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(b'Quadlet settings cannot be applied to native Tailscale', proc.stderr)
+                self.assertFalse(box.record.exists())
+
     def wrapper_args(self, changes):
         root = Path(tempfile.mkdtemp(prefix='settings-install-test.'))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         (root / 'scripts').mkdir()
-        shutil.copy2(WRAPPER, root / 'scripts/settings-install.sh')
+        self.copy_wrapper(root / 'scripts/settings-install.sh')
         (root / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
         record = root / 'record.txt'
         env = {'PATH': '/usr/bin:/bin', 'RECORD_FILE': str(record), 'HOME': str(root)}
@@ -471,7 +509,7 @@ class IdentityGuard(unittest.TestCase):
 
     def test_a_confirmed_login_server_change_reaches_install_with_the_flag(self):
         box = Sandbox(self, fake_package=True)
-        shutil.copy2(WRAPPER, box.package / 'scripts/settings-install.sh')   # the real wrapper, a recorder install.sh
+        self.copy_wrapper(box.package / 'scripts/settings-install.sh')   # the real wrapper, a recorder install.sh
         (box.package / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
         values = {'login_server': 'https://headscale.example.com'}
         code, answer, out = box.settings('apply', stdin=apply_request(values, ['login_server']))

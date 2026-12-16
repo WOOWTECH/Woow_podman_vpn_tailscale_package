@@ -74,6 +74,14 @@ ip -br address show tailscale0
 容器備份還原和遷移腳本屬於 Podman 功能。它們不負責原生服務的狀態備份。
 HA add-on、K3s Pod 及非 Ubuntu 平台的安裝政策維持原狀。
 
+### 原生安裝與 Cockpit 設定頁
+
+先用 `systemctl is-active tailscaled.service` 和 `systemctl --user is-active woow-tailscale.service`
+分辨實際執行的服務。Cockpit 的「記錄等級」只控制 Quadlet 套件的 `TS_LOG_LEVEL`。
+切換為原生服務後，舊設定檔可能讓 Cockpit 仍顯示表單。此時請勿透過舊頁面儲存或重試。
+即使畫面顯示成功，原生服務的記錄等級也不會跟著改變。涉及重新安裝的操作可能在寫入
+舊設定後才被拒絕。若 SSH 連線正經過該節點，請先備妥獨立管理入口再安排服務切換。
+
 - [官方 Linux 安裝說明](https://tailscale.com/docs/install/linux)
 - [官方 Ubuntu 套件](https://pkgs.tailscale.com/stable/)
 - [tailscaled 參數](https://tailscale.com/docs/reference/tailscaled)
