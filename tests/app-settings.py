@@ -451,7 +451,13 @@ class IdentityGuard(unittest.TestCase):
                 else:
                     endpoint = fixture / 'run/tailscale/tailscaled.sock'
                     endpoint.parent.mkdir(parents=True)
-                    sock.bind(str(endpoint))
+                    # Keep the Unix socket address short even under a deep CI TMPDIR.
+                    previous = Path.cwd()
+                    try:
+                        os.chdir(endpoint.parent)
+                        sock.bind(endpoint.name)
+                    finally:
+                        os.chdir(previous)
                 proc = subprocess.run(['bash', str(box.package / 'scripts/settings-install.sh')],
                                       env=box.env(WOOW_SETTINGS_CHANGES='hostname'), capture_output=True, timeout=10)
                 self.assertEqual(proc.returncode, 1)
