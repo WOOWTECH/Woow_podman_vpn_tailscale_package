@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """The app settings contract (protocol v2) of this package, checked without podman, systemd or a real install.
 
-The Cockpit page (Tools > Applications > <app> > Settings) runs scripts/settings.py, a stub that only runs the shared
-engine vendored at scripts/lib/woow_app_settings.py, against config/settings.json. This test:
+Cockpit runs the Tailscale target guard in scripts/settings.py and the unmodified engine
+vendored at scripts/lib/woow_app_settings.py against config/settings.json. This test:
 
-  pins     the engine to the pinned 2.0.4 candidate SHA-256 and the stub to the canonical one (Woow_cockpit app-settings/)
+  pins     the engine to the 2.0.4 SHA-256 and checks the package CLI's compatibility
   checks   config/settings.json with the engine's own validation
   runs     the real commands in a throwaway HOME with fake systemctl, systemd-run and podman on PATH:
-             get     a fresh HOME holding only the example env file(s): ok, schema 2, every field, only the
+             get     the first-install env files and checkout pointer: ok, schema 2, every field, only the
                      problems the example has on purpose (EXAMPLE_PROBLEMS)
-             apply   values are stored (env files stay 0600) and handed to `systemd-run --user ... -I <engine> run`;
+             apply   values are stored (env files stay 0600) and handed to `systemd-run --user ... -I scripts/settings.py run`;
                      a secret reaches podman on stdin only and is never in argv, logs or state files
              run     in a copy of the package whose installer/action scripts are recorders, the background run
                      executes the declared installer and try-restarts the declared units that are running
@@ -35,13 +35,11 @@ import unittest
 sys.dont_write_bytecode = True  # importing the engine must not leave scripts/lib/__pycache__ in the checkout
 REPO = Path(__file__).resolve().parent.parent
 ENGINE = REPO / 'scripts/lib/woow_app_settings.py'
-STUB = REPO / 'scripts/settings.py'
+ENTRY = REPO / 'scripts/settings.py'
 MANIFEST = REPO / 'config/settings.json'
-# Woow_cockpit app-settings/VERSIONS: "2.0.4  <sha256>". Upgrading the engine = copy both files again and update
-# these two lines together.
+# Woow_cockpit app-settings/VERSIONS: "2.0.4  <sha256>". Keep the local target guard on engine updates.
 ENGINE_VERSION = '2.0.4'
 ENGINE_SHA256 = '496c0dfbe182d2e13b663d3f78d11ef37b161eb131ac05338e9551f75a1d16b5'
-STUB_SHA256 = '5c7bd0a37490c10aa7caccb4b031130f44470ad69c2fc964aa977aef7e020ee7'
 
 # ---- this package -------------------------------------------------------------------------------------------------
 APP = 'woow-tailscale'
@@ -167,9 +165,9 @@ def records(path):
 
 
 class Sandbox:
-    """A throwaway HOME with the example env files, fake tools on PATH and an optional copy of the package."""
+    """A throwaway HOME with the example env files, fake tools on PATH and a copy of the package."""
 
-    def __init__(self, test, *, installed=True, fake_package=False):
+    def __init__(self, test, *, installed=True):
         self.root = Path(tempfile.mkdtemp(prefix='app-settings-test.'))
         test.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.home = self.root / 'home'
@@ -192,20 +190,50 @@ class Sandbox:
         if installed:
             quadlet = self.home / '.local/state/woow-quadlet' / manifest.get('quadlet_app', manifest['app'])
             quadlet.mkdir(parents=True)
-            (quadlet / 'manifest').write_text('installed by the test\n', encoding='utf-8')
-        self.package = REPO
-        if fake_package:
-            self.package = self.root / 'package'
-            self.copy_package(manifest)
+            unit = self.home / '.config/containers/systemd/woow-tailscale.container'
+            unit.parent.mkdir(parents=True)
+            unit.write_text('[Container]\nImage=localhost/woow-tailscale:example\n', encoding='utf-8')
+            (quadlet / 'manifest').write_text(f'{sha256(unit)}  {unit}\n', encoding='utf-8')
+            (quadlet / 'node-env.sha256').write_text(sha256(self.home / NODE_ENV) + '\n', encoding='ascii')
+        self.package = self.root / 'package'
+        self.copy_package(manifest)
+        (self.home / '.config/woow-tailscale/package-dir').write_text(str(self.package) + '\n', encoding='utf-8')
+
+    def native(self, probe):
+        fixture = self.home / 'fixture-host'
+        if probe == 'socket':
+            endpoint = fixture / 'run/tailscale/tailscaled.sock'
+            endpoint.parent.mkdir(parents=True)
+            # Bind a local pathname only. Never connect or listen.
+            previous = Path.cwd()
+            try:
+                os.chdir(endpoint.parent)
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.bind(endpoint.name)
+            finally:
+                os.chdir(previous)
+            return endpoint
+        path = fixture / ('usr/sbin/tailscaled' if probe == 'binary' else 'etc/default/tailscaled')
+        path.parent.mkdir(parents=True)
+        path.touch(mode=0o755 if probe == 'binary' else 0o600)
+        return path
 
     def write_state(self, **state):
         self.state.write_text(json.dumps(state), encoding='utf-8')
 
     def copy_package(self, manifest):
-        """The engine, stub, manifest and documents of the package; every script the manifest runs is a recorder."""
+        """The engine, entry point, manifest and documents of the package; every script the manifest runs is a recorder."""
         for rel in ('scripts/settings.py', 'scripts/lib/woow_app_settings.py', 'config/settings.json'):
             (self.package / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / rel, self.package / rel)
+        # Redirect the copied CLI's host probes. A temporary HOME alone is insufficient.
+        entry = self.package / 'scripts/settings.py'
+        script = entry.read_text(encoding='utf-8')
+        for probe in ('/usr/sbin/tailscaled', '/run/tailscale/tailscaled.sock', '/etc/default/tailscaled'):
+            assert script.count(repr(probe)) == 1, probe
+            replacement = repr(str(self.home / 'fixture-host' / probe.lstrip('/')))
+            script = script.replace(repr(probe), replacement)
+        entry.write_text(script, encoding='utf-8')
         for rel in list(manifest.get('docs', {}).values()) + [v for s in manifest.get('version', [])
                                                                 for k, v in s.items() if k != 'git']:
             if not rel.startswith('https://') and (REPO / rel).is_file():
@@ -236,9 +264,9 @@ class Sandbox:
         return result.returncode, (json.loads(lines[-1]) if lines else None), out + result.stderr.decode('utf-8')
 
     def run_background(self, **extra):
-        """What the transient unit runs: <python> -I <engine> run."""
-        result = subprocess.run([sys.executable, '-I', str(self.package / 'scripts/lib/woow_app_settings.py'),
-                                 'run'], stdin=subprocess.DEVNULL, capture_output=True, env=self.env(**extra),
+        """Execute precisely the command queued by this package."""
+        argv = self.calls('systemd-run')[-1]['argv']
+        result = subprocess.run(argv[argv.index('--') + 1:], stdin=subprocess.DEVNULL, capture_output=True, env=self.env(**extra),
                                 cwd=str(self.root), timeout=300)
         lines = result.stdout.decode('utf-8').strip().splitlines()
         return result.returncode, (json.loads(lines[-1]) if lines else None)
@@ -272,15 +300,122 @@ def env_value(text, key):
     return value
 
 
+class TargetGuard(unittest.TestCase):
+    def test_old_env_and_incomplete_installations_cannot_queue_settings(self):
+        for missing in ('only-env', 'uninstalled', 'unit', 'manifest'):
+            with self.subTest(missing=missing):
+                box = Sandbox(self, installed=missing != 'only-env')
+                state = box.home / '.local/state/woow-quadlet/woow-tailscale'
+                if missing == 'only-env':
+                    (box.home / '.config/woow-tailscale/woow-tailscale.env').unlink()
+                if missing in ('uninstalled', 'unit'):
+                    (box.home / '.config/containers/systemd/woow-tailscale.container').unlink()
+                if missing in ('uninstalled', 'manifest'):
+                    (state / 'manifest').unlink()
+                before = box.env_text(NODE_ENV)
+                code, response, _ = box.settings('apply', stdin=apply_request({'log_level': 'trace'}))
+                self.assertEqual((code, response['ok'], box.env_text(NODE_ENV) == before, len(box.calls('systemd-run'))),
+                                 (1, False, True, 0))
+                code, result, _ = box.settings('get')
+                self.assertEqual((code, result['code']), (1, 'not-installed'))
+                self.assertIn('Quadlet', result['error'])
+
+    def test_native_tailscale_cannot_save_settings_or_queue_jobs(self):
+        for marker in ('binary', 'socket', 'defaults'):
+            with self.subTest(marker=marker):
+                box = Sandbox(self)
+                box.native(marker)
+                before = box.env_text(NODE_ENV)
+                for args, stdin in ((('apply',), apply_request({'log_level': 'debug'})),
+                                    (('apply',), apply_request({'hostname': 'demo'}, ['hostname'])),
+                                    (('get',), None), (('action', 'no-action'), '{}')):
+                    code, result, out = box.settings(*args, stdin=stdin)
+                    self.assertEqual((code, result['ok'], result['code']), (1, False, 'native-tailscale'), out)
+                    self.assertIn('原生', result['error'])
+                self.assertEqual(box.env_text(NODE_ENV), before)
+                self.assertEqual(box.calls('systemd-run'), [])
+                self.assertEqual(box.settings('doc', 'guide')[0], 0)
+
+    def test_recheck_after_enqueue_and_on_retry(self):
+        for case, marker in ((INSTALL_CASE, 'defaults'), (RUNTIME_CASE, 'socket')):
+            with self.subTest(marker=marker):
+                box = Sandbox(self)
+                code, job, out = box.settings('apply', stdin=apply_request(case[0], case[2]))
+                self.assertEqual(code, 0, out)
+                saved = box.env_text(NODE_ENV)
+                native = box.native(marker)
+                code, result = box.run_background()
+                self.assertEqual((code, result.get('state'), result.get('code')), (1, 'failed', 'native-tailscale'), result)
+                self.assertFalse(box.record.exists())
+                self.assertFalse([c for c in box.calls('systemctl') if 'try-restart' in c['argv']])
+                retry = json.dumps({'id': job['id'], 'confirm': True})
+                for request in ('{}', retry):
+                    code, answer, out = box.settings('apply', stdin=request)
+                    self.assertEqual((code, answer['code']), (1, 'native-tailscale'), out)
+                self.assertEqual(len(box.calls('systemd-run')), 1)
+                self.assertEqual(box.env_text(NODE_ENV), saved)
+                native.unlink()
+                self.assertEqual(box.settings('get')[1]['apply']['state'], 'failed')
+                if case[2]:
+                    self.assertEqual(box.settings('apply', stdin='{}')[1]['code'], 'confirm-required')
+                code, result, out = box.settings('apply', stdin=retry)
+                self.assertEqual((code, result.get('again')), (0, True), out)
+                self.assertEqual(box.run_background()[0], 0)
+
+    def test_log_level_keeps_upload_choice_and_missing_key(self):
+        for choice in (None, 'false', 'true'):
+            with self.subTest(choice=choice):
+                box = Sandbox(self)
+                path = box.home / NODE_ENV
+                before = ''.join(line for line in box.env_text(NODE_ENV).splitlines(keepends=True)
+                                 if not line.startswith('TS_NO_LOGS_NO_SUPPORT='))
+                if choice is not None:
+                    before += f'TS_NO_LOGS_NO_SUPPORT={choice}\n'
+                path.write_text(before, encoding='utf-8')
+                self.assertEqual(box.settings('get')[1]['values']['no_logs'], choice == 'true')
+                self.assertEqual(box.settings('apply', stdin=apply_request({'log_level': 'debug'}))[0], 0)
+                self.assertEqual(env_value(box.env_text(NODE_ENV), 'TS_NO_LOGS_NO_SUPPORT'), choice)
+                self.assertEqual(box.settings('get')[1]['values']['log_level'], 'debug')
+
+    def test_stale_or_interrupted_job_does_not_restart_or_retry(self):
+        for change in ('unit-deleted', 'unit-edited', 'unloaded', 'interrupted'):
+            with self.subTest(change=change):
+                box = Sandbox(self)
+                code, job, out = box.settings('apply', stdin=apply_request({'log_level': 'trace'}))
+                self.assertEqual(code, 0, out)
+                unit = box.home / '.config/containers/systemd/woow-tailscale.container'
+                if change == 'unit-deleted':
+                    unit.unlink()
+                elif change == 'unit-edited':
+                    unit.write_text('[Container]', encoding='utf-8')
+                elif change == 'unloaded':
+                    box.write_state(active=[], loaded=[], secrets={})
+                else:
+                    self.assertEqual(box.settings('get')[1]['apply']['state'], 'interrupted')
+                    box.native('binary')
+                if change != 'interrupted':
+                    self.assertEqual(box.run_background()[0], 1)
+                self.assertEqual(box.settings('apply', stdin=json.dumps({'id': job['id']}))[0], 1)
+                self.assertEqual(len(box.calls('systemd-run')), 1)
+                self.assertFalse([c for c in box.calls('systemctl') if 'try-restart' in c['argv']])
+
+
 class EngineFiles(unittest.TestCase):
     def test_engine_is_the_released_version(self):
         self.assertEqual(sha256(ENGINE), ENGINE_SHA256, 'scripts/lib/woow_app_settings.py is not the released '
                          f'engine {ENGINE_VERSION}: copy it again from Woow_cockpit app-settings/, do not edit it')
         self.assertIn(f"ENGINE_VERSION = '{ENGINE_VERSION}'", ENGINE.read_text(encoding='utf-8'))
 
-    def test_stub_is_unchanged(self):
-        self.assertEqual(sha256(STUB), STUB_SHA256, 'scripts/settings.py must be Woow_cockpit settings-stub.py as is')
-        self.assertTrue(os.access(STUB, os.X_OK), 'scripts/settings.py must be executable')
+    def test_cli_exit_codes_and_single_line_responses(self):
+        self.assertTrue(os.access(ENTRY, os.X_OK))
+        box = Sandbox(self)
+        for verb, expected, error in (('bogus', 2, 'usage'), ('run', 1, 'no-request'),
+                                      ('apply', 1, 'input'), ('get', 1, 'engine-missing')):
+            if error == 'engine-missing':
+                (box.package / 'scripts/lib/woow_app_settings.py').unlink()
+            code, answer, out = box.settings(verb)
+            self.assertEqual((code, answer['ok'], answer['code'], len(out.splitlines())),
+                             (expected, False, error, 1), out)
 
     def test_manifest_passes_the_engine_validation(self):
         engine = load_engine()
@@ -349,7 +484,7 @@ class Commands(unittest.TestCase):
                                     f'--property=RuntimeMaxSec={manifest.get("apply_timeout", 1800)}'])
         self.assertTrue(argv[5].startswith(f'--description=Apply {APP} settings ('), argv)
         self.assertEqual(argv[6:], ['--', sys.executable, '-I',
-                                    str((box.package / 'scripts/lib/woow_app_settings.py').resolve()), 'run'])
+                                    str((box.package / 'scripts/settings.py').resolve()), 'run'])
         return answer
 
     @unittest.skipIf(INSTALL_CASE is None, 'no install field')
@@ -389,7 +524,7 @@ class Commands(unittest.TestCase):
 
     @unittest.skipIf(INSTALL_CASE is None, 'no install field')
     def test_the_background_run_executes_the_installer(self):
-        box = Sandbox(self, fake_package=True)
+        box = Sandbox(self)
         self._apply(box, INSTALL_CASE)
         code, answer = box.run_background()
         self.assertEqual((code, answer['state']), (0, 'succeeded'), answer)
@@ -403,7 +538,7 @@ class Commands(unittest.TestCase):
 
     @unittest.skipIf(RUNTIME_CASE is None, 'no runtime field')
     def test_the_background_run_restarts_only_running_declared_units(self):
-        box = Sandbox(self, fake_package=True)
+        box = Sandbox(self)
         answer = self._apply(box, RUNTIME_CASE)
         code, result = box.run_background()
         self.assertEqual((code, result['state']), (0, 'succeeded'), result)
@@ -431,33 +566,19 @@ class IdentityGuard(unittest.TestCase):
         # A throwaway HOME alone does not isolate the wrapper's host-wide probes.
         # Redirect only the copied script, as in tests/ubuntu-native.py.
         script = WRAPPER.read_text(encoding='utf-8')
-        for probe in ('/usr/sbin/tailscaled', '/run/tailscale/tailscaled.sock'):
+        for probe in ('/usr/sbin/tailscaled', '/run/tailscale/tailscaled.sock', '/etc/default/tailscaled'):
             self.assertEqual(script.count(probe), 1)
             script = script.replace(probe, '"$HOME/fixture-host' + probe + '"')
         target.write_text(script, encoding='utf-8')
         target.chmod(0o755)
 
     def test_native_tailscale_blocks_the_installer(self):
-        for probe in ('binary', 'socket'):
-            with self.subTest(probe=probe), socket.socket(socket.AF_UNIX) as sock:
-                box = Sandbox(self, fake_package=True)
+        for probe in ('binary', 'socket', 'defaults'):
+            with self.subTest(probe=probe):
+                box = Sandbox(self)
                 self.copy_wrapper(box.package / 'scripts/settings-install.sh')
                 (box.package / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
-                fixture = box.home / 'fixture-host'
-                if probe == 'binary':
-                    native = fixture / 'usr/sbin/tailscaled'
-                    native.parent.mkdir(parents=True)
-                    native.touch(mode=0o755)
-                else:
-                    endpoint = fixture / 'run/tailscale/tailscaled.sock'
-                    endpoint.parent.mkdir(parents=True)
-                    # Keep the Unix socket address short even under a deep CI TMPDIR.
-                    previous = Path.cwd()
-                    try:
-                        os.chdir(endpoint.parent)
-                        sock.bind(endpoint.name)
-                    finally:
-                        os.chdir(previous)
+                box.native(probe)
                 proc = subprocess.run(['bash', str(box.package / 'scripts/settings-install.sh')],
                                       env=box.env(WOOW_SETTINGS_CHANGES='hostname'), capture_output=True, timeout=10)
                 self.assertEqual(proc.returncode, 1)
@@ -465,13 +586,12 @@ class IdentityGuard(unittest.TestCase):
                 self.assertFalse(box.record.exists())
 
     def wrapper_args(self, changes):
-        root = Path(tempfile.mkdtemp(prefix='settings-install-test.'))
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        (root / 'scripts').mkdir()
+        box = Sandbox(self)
+        root = box.package
         self.copy_wrapper(root / 'scripts/settings-install.sh')
         (root / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
-        record = root / 'record.txt'
-        env = {'PATH': '/usr/bin:/bin', 'RECORD_FILE': str(record), 'HOME': str(root)}
+        record = box.record
+        env = box.env()
         if changes is not None:
             env['WOOW_SETTINGS_CHANGES'] = changes
         result = subprocess.run(['bash', str(root / 'scripts/settings-install.sh')], env=env, capture_output=True,
@@ -484,11 +604,81 @@ class IdentityGuard(unittest.TestCase):
 
     def test_identity_fields_pass_the_flag(self):
         for changes in ('hostname', 'login_server', 'tags,hostname', 'login_server,hostname,accept_dns'):
-            self.assertEqual(self.wrapper_args(changes), ['--allow-identity-change'], changes)
+            self.assertEqual(self.wrapper_args(changes), ['--podman', '--allow-identity-change'], changes)
 
     def test_other_changes_never_pass_the_flag(self):
         for changes in (None, '', 'tags', 'accept_dns,log_level', 'hostnames', 'my_hostname', 'login_server2'):
-            self.assertEqual(self.wrapper_args(changes), [], changes)
+            self.assertEqual(self.wrapper_args(changes), ['--podman'], changes)
+
+    def test_only_the_confirmed_first_setup_can_complete_the_install(self):
+        box = Sandbox(self, installed=False)
+        before = box.env_text(NODE_ENV)
+        code, result, out = box.settings('get')
+        self.assertEqual((code, result.get('installed')), (0, False), out)
+        for request in (apply_request({'log_level': 'debug'}), '{}', apply_request({'auth_key': FAKE_SECRET})):
+            code, result, out = box.settings('apply', stdin=request)
+            self.assertEqual((code, result['code']), (1, 'not-installed'), out)
+        values = {'hostname': 'office-1', 'auth_key': FAKE_SECRET}
+        code, result, out = box.settings('apply', stdin=apply_request(values))
+        self.assertEqual((code, result['code']), (1, 'confirm-required'), out)
+        self.assertEqual(box.env_text(NODE_ENV), before)
+        self.assertEqual(box.calls('systemd-run'), [])
+        self.copy_wrapper(box.package / 'scripts/settings-install.sh')
+        (box.package / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
+        code, result, out = box.settings('apply', stdin=apply_request(values, ['hostname']))
+        self.assertEqual((code, result.get('install')), (0, True), out)
+        self.assertNotIn(FAKE_SECRET, out)
+        code, result = box.run_background()
+        self.assertEqual((code, result.get('state')), (0, 'succeeded'), result)
+        self.assertEqual(records(box.record)[0]['args'], ['--podman', '--allow-identity-change'])
+        self.assertEqual(env_value(box.env_text(NODE_ENV), 'TS_HOSTNAME'), 'office-1')
+        self.assertEqual(env_value(box.env_text(NODE_ENV), 'TS_AUTHKEY'), FAKE_SECRET)
+
+    def test_no_install_from_lone_envs_or_an_old_node(self):
+        for missing in ('pointer', 'mismatch', 'old-node', 'config-env', 'prior-install'):
+            with self.subTest(missing=missing):
+                box = Sandbox(self, installed=False)
+                node = box.home / NODE_ENV
+                pointer = node.parent / 'package-dir'
+                if missing == 'pointer':
+                    pointer.unlink()
+                if missing == 'mismatch':
+                    pointer.write_text(str(box.home) + '\n', encoding='utf-8')
+                if missing == 'old-node':
+                    node.write_text(box.env_text(NODE_ENV).replace('woow-node', 'other-node'), encoding='utf-8')
+                if missing == 'config-env':
+                    (node.parent / 'woow-tailscale.env').unlink()
+                if missing == 'prior-install':
+                    sha = box.home / '.local/state/woow-quadlet/woow-tailscale/node-env.sha256'
+                    sha.parent.mkdir(parents=True)
+                    sha.touch()
+                before = node.read_bytes()
+                code, result, out = box.settings('apply', stdin=apply_request({'hostname': 'new-node'}, ['hostname']))
+                self.assertEqual((code, result['ok'], node.read_bytes() == before, len(box.calls('systemd-run'))),
+                                 (1, False, True, 0), out)
+
+    def test_identity_field_descriptions_cover_stopped_nodes(self):
+        box = Sandbox(self)
+        fields = {f['key']: f for f in box.settings('get')[1]['fields']}
+        for key in ('hostname', 'login_server'):
+            self.assertIn('已停止的節點會保持停止', fields[key]['description'])
+
+    def test_stopped_user_node_stays_stopped(self):
+        for case in (INSTALL_CASE, RUNTIME_CASE):
+            with self.subTest(fields=case[0].keys()):
+                box = Sandbox(self)
+                self.copy_wrapper(box.package / 'scripts/settings-install.sh')
+                (box.package / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
+                box.write_state(active=[], loaded=RUNNING_UNITS, secrets={})
+                code, result, out = box.settings('apply', stdin=apply_request(case[0], case[2]))
+                self.assertEqual(code, 0, out)
+                self.assertEqual(box.run_background()[0], 0)
+                self.assertFalse([c for c in box.calls('systemctl') if 'try-restart' in c['argv']])
+                if case[2]:
+                    self.assertEqual(records(box.record)[0]['args'],
+                                     ['--podman', '--allow-identity-change', '--no-start'])
+                else:
+                    self.assertFalse(box.record.exists())
 
     def test_identity_fields_need_a_confirmation(self):
         manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
@@ -508,7 +698,7 @@ class IdentityGuard(unittest.TestCase):
         self.assertEqual(box.calls('systemd-run'), [])
 
     def test_a_confirmed_login_server_change_reaches_install_with_the_flag(self):
-        box = Sandbox(self, fake_package=True)
+        box = Sandbox(self)
         self.copy_wrapper(box.package / 'scripts/settings-install.sh')   # the real wrapper, a recorder install.sh
         (box.package / 'scripts/install.sh').write_text(RECORDER_SH, encoding='utf-8')
         values = {'login_server': 'https://headscale.example.com'}
@@ -518,7 +708,7 @@ class IdentityGuard(unittest.TestCase):
         code, result = box.run_background()
         self.assertEqual((code, result['state']), (0, 'succeeded'), result)
         runs = records(box.record)
-        self.assertEqual([(r['changes'], r['args']) for r in runs], [('login_server', ['--allow-identity-change'])])
+        self.assertEqual([(r['changes'], r['args']) for r in runs], [('login_server', ['--podman', '--allow-identity-change'])])
         self.assertFalse([c for c in box.calls('systemctl') if 'try-restart' in c['argv']],
                          'install.sh restarts the node itself; nothing else to restart')
 

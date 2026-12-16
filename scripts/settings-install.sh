@@ -16,22 +16,31 @@
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 
-if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock ]]; then
+if [[ -x /usr/sbin/tailscaled || -S /run/tailscale/tailscaled.sock || -e /etc/default/tailscaled ]]; then
   echo 'Quadlet settings cannot be applied to native Tailscale. Use sudo tailscale set.' >&2
   exit 1
 fi
-args=()
+args=(--podman)
 IFS=, read -r -a changed <<<"${WOOW_SETTINGS_CHANGES:-}"
 for key in "${changed[@]}"; do
   case $key in
     login_server | hostname)
-      args=(--allow-identity-change)
+      args+=(--allow-identity-change)
       break
       ;;
   esac
 done
-if [[ -f "$HOME/.config/containers/systemd/woow-tailscale.container" ]]; then
-  args=(--podman "${args[@]}")
+# A confirmed identity change is not permission to start a stopped node.
+if [[ ${WOOW_SETTINGS_FIRST_SETUP:-0} == 1 && ,${WOOW_SETTINGS_CHANGES:-}, == *,hostname,* ]]; then
+  [[ ! -e $HOME/.config/containers/systemd/woow-tailscale.container ]] || exit 1
+else
+  [[ -f $HOME/.config/containers/systemd/woow-tailscale.container ]] || exit 1
+  state=$(systemctl --user show --property=ActiveState --value woow-tailscale.service)
+  case $state in
+    active | reloading) ;;
+    inactive | failed) args+=(--no-start) ;;
+    *) echo 'Cannot determine a stable Tailscale state.' >&2; exit 1 ;;
+  esac
 fi
 printf '%s: running scripts/install.sh %s\n' "${0##*/}" "${args[*]}" >&2
 exec bash "$REPO/scripts/install.sh" "${args[@]}"

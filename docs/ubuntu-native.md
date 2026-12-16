@@ -78,9 +78,11 @@ HA add-on、K3s Pod 及非 Ubuntu 平台的安裝政策維持原狀。
 
 先用 `systemctl is-active tailscaled.service` 和 `systemctl --user is-active woow-tailscale.service`
 分辨實際執行的服務。Cockpit 的「記錄等級」只控制 Quadlet 套件的 `TS_LOG_LEVEL`。
-切換為原生服務後，舊設定檔可能讓 Cockpit 仍顯示表單。此時請勿透過舊頁面儲存或重試。
-即使畫面顯示成功，原生服務的記錄等級也不會跟著改變。涉及重新安裝的操作可能在寫入
-舊設定後才被拒絕。若 SSH 連線正經過該節點，請先備妥獨立管理入口再安排服務切換。
+若有 `/usr/sbin/tailscaled` 執行檔、`/run/tailscale/tailscaled.sock` 通訊端或
+`/etc/default/tailscaled`，這版套件會拒絕從 Quadlet 分頁儲存或重試。背景作業也會重新檢查。
+若原生標記在儲存後才出現，舊檔裡會保留剛儲存的值，請先核對目標，勿盲目重試。
+較早版本的入口可能仍顯示表單，甚至寫入舊檔並回報成功。請勿用舊表單管理原生節點。
+若 SSH 連線正經過該節點，請先備妥獨立管理入口再安排服務切換。
 
 - [官方 Linux 安裝說明](https://tailscale.com/docs/install/linux)
 - [官方 Ubuntu 套件](https://pkgs.tailscale.com/stable/)

@@ -23,7 +23,7 @@
     {
       "key": "login_server",
       "label": "控制伺服器",
-      "description": "這台主機連入的 Tailscale 控制伺服器。留空＝官方 Tailscale；使用自架 Headscale 時填 Headscale 的 server_url（例如 http://<主機 IP>:28080 或對外 HTTPS／ngrok 網址），不要填 Headplane 管理介面的網址。格式要是 https://主機 或 http://主機:埠。換網址＝這台節點登出並在新的控制伺服器登記成新機器（新的 tailnet IP）；「配對金鑰」若是舊控制伺服器的，請一併換掉或清除。儲存後會重新執行安裝程式並重新啟動節點（約一分鐘）。",
+      "description": "這台主機連入的 Tailscale 控制伺服器。留空＝官方 Tailscale；使用自架 Headscale 時填 Headscale 的 server_url（例如 http://<主機 IP>:28080 或對外 HTTPS／ngrok 網址），不要填 Headplane 管理介面的網址。格式要是 https://主機 或 http://主機:埠。換網址＝這台節點登出並在新的控制伺服器登記成新機器（新的 tailnet IP）；「配對金鑰」若是舊控制伺服器的，請一併換掉或清除。儲存後會重新執行安裝程式。執行中的節點會重新啟動（約一分鐘），已停止的節點會保持停止。",
       "type": "url",
       "schemes": ["http", "https"],
       "placeholder": "https://headscale.example.com",
@@ -35,7 +35,7 @@
     {
       "key": "hostname",
       "label": "節點名稱",
-      "description": "這台節點在 tailnet 上顯示的名稱（英文字母、數字與連字號，最多 63 個字元）；不能用範例值 woow-node（安裝程式會拒絕）。已登入的節點改名時，安裝程式會當成身分變更處理。儲存後會重新執行安裝程式並重新啟動節點（約一分鐘）。",
+      "description": "這台節點在 tailnet 上顯示的名稱（英文字母、數字與連字號，最多 63 個字元）；不能用範例值 woow-node（安裝程式會拒絕）。已登入的節點改名時，安裝程式會當成身分變更處理。儲存後會重新執行安裝程式。執行中的節點會重新啟動（約一分鐘），已停止的節點會保持停止。",
       "type": "text",
       "pattern": "(?!woow-node$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?",
       "maxlength": 63,

@@ -1,5 +1,4 @@
 """Check real dispatch paths in a small fixture. No systemd, APT or Podman changes."""
-import os
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +11,8 @@ class UbuntuDispatch(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         (self.root / 'scripts').mkdir()
+        (self.root / 'systemctl').write_text('#!/bin/sh\necho active\n')
+        (self.root / 'systemctl').chmod(0o755)
         (self.root / 'os-release').write_text('ID=ubuntu\nVERSION_CODENAME=noble\n')
         for name in ('install','upgrade','ubuntu-native','migrate-legacy','restore','settings-install'):
             source = Path(__file__).resolve().parents[1] / 'scripts' / (name + '.sh')
@@ -22,7 +23,7 @@ class UbuntuDispatch(unittest.TestCase):
             (self.root / 'scripts' / source.name).write_text(script)
 
     def check_script(self, name, *args, ok=True):
-        env = dict(os.environ, HOME=str(self.root))
+        env = {'HOME': str(self.root), 'PATH': f'{self.root}:/usr/bin:/bin'}
         r = subprocess.run(['bash', 'scripts/' + name + '.sh', *args], env=env,
                            cwd=self.root, text=True, capture_output=True, timeout=8)
         self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
