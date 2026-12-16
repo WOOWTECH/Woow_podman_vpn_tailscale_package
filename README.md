@@ -166,12 +166,23 @@ this file: podman's `--env` wins over `--env-file`.
 
 ### The Cockpit settings page
 
-Once installed, the Settings tab of Cockpit's Tools → Applications → Tailscale edits the
-node settings (it needs a Cockpit with the settings protocol v2). Every `install.sh` run
-records this checkout in `~/.config/woow-tailscale/package-dir`; Cockpit runs
-`scripts/settings.py` from it as this account, and the fields are listed in
-`config/settings.json`. The shared engine, `scripts/lib/woow_app_settings.py`, is
-byte-identical to the canonical copy in Woow_cockpit `app-settings/`: do not edit it.
+The Settings tab under Tools → Applications → Tailscale manages this user's Podman
+Quadlet. Run `scripts/install.sh --podman` first. When it creates the two env files and
+records this checkout in `~/.config/woow-tailscale/package-dir`, you can use the page to
+replace the example name `woow-node`. Confirm the new name and optionally supply a pairing
+key in the same save. To resume an incomplete install after saving a real name, inspect
+the files and rerun the same installer command.
+
+Cockpit runs `scripts/settings.py` as the owner. Settings protocol v2 has no pre-save
+target check in `config/settings.json`, so this package adds one to its entry point.
+The shared engine `scripts/lib/woow_app_settings.py` remains byte-identical to the
+Woow_cockpit release. Keep the guard when updating the engine.
+
+The page checks the native installation markers, the user's unit and its Quadlet
+manifest before saving, retrying and applying in the background. An old env file
+alone cannot authorize a change. A conflict after saving stops the job and leaves
+the saved values on disk for review. Check the target before retrying. An identity
+change on a stopped node uses `--no-start`. The node remains stopped.
 
 | Fields | Keys | Applied by |
 |---|---|---|
@@ -439,7 +450,7 @@ config/
 scripts/
   install.sh upgrade.sh uninstall.sh backup.sh restore.sh migrate-legacy.sh
   common.sh render-args.sh watchdog.sh
-  settings.py                entry point of the Cockpit settings page (only runs the engine below)
+  settings.py                Cockpit entry point with a Quadlet target check
   settings-install.sh        the installer that page runs: --allow-identity-change only when confirmed
   lib/quadlet-lib.sh         vendored WOOWTECH Quadlet library (do not edit; CI checks its hash)
   lib/woow_app_settings.py   vendored settings engine (Woow_cockpit app-settings/ 2.0.4; do not edit; tested by hash)

@@ -156,11 +156,18 @@ podman 的 `--env` 優先於 `--env-file`。
 
 ### Cockpit 設定分頁
 
-安裝後，Cockpit「工具 → 應用軟體 → Tailscale」的「設定」分頁可以直接改節點設定（需要支援設定協定
-v2 的 Cockpit 版本）。`install.sh` 每次執行都把這個 checkout 的路徑寫進
-`~/.config/woow-tailscale/package-dir`，Cockpit 以這個帳號執行 `scripts/settings.py`，欄位清單在
-`config/settings.json`；共用的設定引擎 `scripts/lib/woow_app_settings.py` 與 Woow_cockpit
-`app-settings/` 的正本逐位元組相同，請勿修改。
+Cockpit「工具 → 應用軟體 → Tailscale」的「設定」分頁管理本帳號的 Podman Quadlet。
+首次請先執行 `scripts/install.sh --podman`。安裝程式建立兩份設定檔並將套件路徑寫入
+`~/.config/woow-tailscale/package-dir` 後，就能在分頁把範例名稱 `woow-node` 改成實際節點名稱，
+確認變更時也可以一併填入配對金鑰。若已儲存新名稱但安裝未完成，請檢查檔案後再執行同一安裝命令。
+
+Cockpit 以本帳號執行 `scripts/settings.py`。設定協定 v2 的 `config/settings.json` 無法指定儲存前的安裝目標檢查，
+因此本套件在入口加上檢查。共用引擎 `scripts/lib/woow_app_settings.py` 與 Woow_cockpit 正本逐位元組相同。
+更新引擎時請保留本套件的入口檢查。
+
+儲存、重試和背景套用前都會檢查原生安裝標記、使用者單元和 Quadlet 安裝清單。若只剩舊設定檔，
+分頁會拒絕套用。若儲存後才出現衝突，背景作業會失敗，已儲存的值仍留在檔案中，請核對目標後再重試。
+已停止的節點變更身分時會帶入 `--no-start`，節點仍保持停止。
 
 | 欄位 | 鍵 | 生效方式 |
 |---|---|---|
@@ -362,12 +369,12 @@ config/
 scripts/
   install.sh upgrade.sh uninstall.sh backup.sh restore.sh migrate-legacy.sh
   common.sh render-args.sh watchdog.sh
-  settings.py                Cockpit 設定分頁的入口（只是呼叫下面的引擎）
+  settings.py                Cockpit 設定分頁的入口，會檢查 Quadlet 目標
   settings-install.sh        設定分頁執行的安裝程式：確認過的身分變更才帶 --allow-identity-change
   lib/quadlet-lib.sh         內嵌的 WOOWTECH Quadlet 函式庫（請勿修改；CI 會檢查雜湊）
   lib/quadlet-lib.versions   版本帳本；tests/lib-version.sh 驗證上面那份函式庫
                              真的是它自稱的版本（CI）
-  lib/woow_app_settings.py   內嵌的設定引擎（Woow_cockpit app-settings/ 2.0.3；請勿修改；測試會檢查雜湊）
+  lib/woow_app_settings.py   內嵌的設定引擎（Woow_cockpit app-settings/ 2.0.4，請勿修改，測試會檢查雜湊）
 tests/
   dryrun.sh dryrun.local.sh  render + quadlet -dryrun + systemd-analyze verify（CI）
   smoke.sh                   實機安裝後檢查
