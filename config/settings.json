@@ -127,7 +127,7 @@
     {
       "key": "no_logs",
       "label": "不上傳診斷記錄到 Tailscale",
-      "description": "開啟時節點不把診斷記錄上傳到 Tailscale 公司（tailscaled 的 --no-logs-no-support，以環境變數 TS_NO_LOGS_NO_SUPPORT 設定）；關閉才能向 Tailscale 官方申請支援。預設關閉（維持原本行為）。儲存後會重新啟動節點，經由這台節點的 tailnet 連線會中斷幾秒。",
+      "description": "開啟後，節點不會將診斷記錄上傳到 Tailscale，也無法使用官方支援。這相當於 tailscaled 的 --no-logs-no-support 選項。全新安裝的 Podman 節點預設開啟。既有節點保留原設定，舊設定檔沒有這一項時仍為關閉。儲存變更會重新啟動執行中的節點，經由這台節點的 tailnet 連線會中斷幾秒。",
       "type": "boolean",
       "default": false,
       "apply": "runtime",

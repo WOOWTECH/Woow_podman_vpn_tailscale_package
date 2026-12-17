@@ -92,7 +92,15 @@ cd Woow_podman_vpn_tailscale_package
 ./scripts/install.sh --podman
 ```
 
-第一次執行會建立兩個設定檔然後停下來，讓你編輯：
+全新 Podman 節點預設不上傳診斷記錄到 Tailscale。第一次執行會建立兩個設定檔並停下來，
+請先確認 `TS_NO_LOGS_NO_SUPPORT=true`，再填入節點名稱。若需要 Tailscale 官方支援，
+可將這個值改回 `false`，允許上傳診斷記錄。
+
+既有節點保留原設定。舊檔沒有這個鍵時仍按 `false` 處理，升級不會自動補鍵。
+重裝、遷移、指定狀態目錄、偵測到舊資料或無法確認容器與磁碟區狀態時，會保留相容行為。
+若遺失節點設定檔，安裝程式無法推知先前的選擇，會用 `false` 建立檔案並停下來，請在繼續前確認。
+回退映像不會回復設定檔。若要回復上傳選項，請還原原設定。透過 Cockpit 變更選項時，
+執行中的節點會重新啟動，請避免透過這條 VPN 管理。
 
 ```bash
 $EDITOR ~/.config/woow-tailscale/tailscale.env      # 至少要填 TS_HOSTNAME
@@ -149,7 +157,7 @@ podman logs woow-tailscale 2>&1 | grep -m1 -A2 'To authenticate'
 | `TS_UDP_PORT` | `41641` | WireGuard 連接埠 — 一台主機一個埠只能有一個節點 |
 | `TS_WEB_UI` | `false` | `tailscale web`，節點自己的管理介面（見下） |
 | `TS_EXTRA_UP_ARGS`、`TS_EXTRA_TAILSCALED_ARGS`、`TS_LOG_LEVEL` | *(空)*、*(空)*、`info` | 直接傳遞 |
-| `TS_NO_LOGS_NO_SUPPORT` | `false` | `true` = 不把診斷記錄上傳到 Tailscale（與 `tailscaled --no-logs-no-support` 相同，tailscaled 自己讀這個變數），也就不能向 Tailscale 官方申請支援 |
+| `TS_NO_LOGS_NO_SUPPORT` | 全新安裝 `true`，舊檔缺鍵 `false` | `true` 表示不上傳診斷記錄到 Tailscale，效果等同 `tailscaled --no-logs-no-support`。這時無法使用 Tailscale 官方支援。 |
 
 `TS_USERSPACE_NETWORKING` 與 `TS_WEB_LISTEN` **由 unit 強制指定**，寫在這個檔案裡沒有用：
 podman 的 `--env` 優先於 `--env-file`。
