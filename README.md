@@ -99,7 +99,16 @@ cd Woow_podman_vpn_tailscale_package
 ./scripts/install.sh --podman
 ```
 
-The first run creates the two settings files and stops, so you can edit them:
+A fresh Podman node defaults to no diagnostic uploads to Tailscale. The first run creates both
+settings files and stops for review. Check `TS_NO_LOGS_NO_SUPPORT=true` before entering the node
+name. Set it to `false` to allow uploads for Tailscale support.
+
+Existing nodes keep their choice. A missing key in an older file still means `false` and upgrades
+leave it absent. Reinstalls, migrations, an explicit state directory, prior data or an inconclusive
+container or volume check retain compatibility behavior. If the node file was lost, the installer
+cannot recover the choice and creates the file with `false`. Check it before continuing. An image rollback leaves the settings file in place.
+Restore the previous setting separately. Changing the option in Cockpit restarts a running node,
+so use a management connection independent of that VPN.
 
 ```bash
 $EDITOR ~/.config/woow-tailscale/tailscale.env      # at least TS_HOSTNAME
@@ -159,7 +168,7 @@ has them, and so does CI for the examples.
 | `TS_UDP_PORT` | `41641` | WireGuard port — one node per host per port |
 | `TS_WEB_UI` | `false` | `tailscale web`, the node's own admin UI (see below) |
 | `TS_EXTRA_UP_ARGS`, `TS_EXTRA_TAILSCALED_ARGS`, `TS_LOG_LEVEL` | *(empty)*, *(empty)*, `info` | passthrough |
-| `TS_NO_LOGS_NO_SUPPORT` | `false` | `true` = upload no diagnostic logs to Tailscale (the same as `tailscaled --no-logs-no-support`; tailscaled reads the variable itself), which also means no support from Tailscale |
+| `TS_NO_LOGS_NO_SUPPORT` | `true` on fresh installs, `false` if absent in older files | `true` disables diagnostic uploads and Tailscale support, equivalent to `tailscaled --no-logs-no-support`. |
 
 `TS_USERSPACE_NETWORKING` and `TS_WEB_LISTEN` are **forced by the unit** and ignored in
 this file: podman's `--env` wins over `--env-file`.

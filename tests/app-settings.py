@@ -300,6 +300,108 @@ def env_value(text, key):
     return value
 
 
+class InstallDefaults(unittest.TestCase):
+    """Exercise the real first pass of install.sh. No host probes, images, units or live state."""
+
+    def setup_home(self):
+        box = Sandbox(self, installed=False)
+        shutil.rmtree(box.home / '.config/woow-tailscale')
+        for rel in (*ENV_FILES.values(), 'scripts/common.sh', 'scripts/render-args.sh', 'scripts/lib/quadlet-lib.sh'):
+            dest = box.package / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / rel, dest)
+        script = (REPO / 'scripts/install.sh').read_text(encoding='utf-8')
+        for probe in ('/usr/sbin/tailscaled', '/run/tailscale/tailscaled.sock', '/etc/default/tailscaled'):
+            self.assertIn(probe, script)
+            script = script.replace(probe, '"$HOME/fixture-host' + probe + '"')
+        (box.package / 'scripts/install.sh').write_text(script, encoding='utf-8')
+        for name, body in {
+            'loginctl': '[[ $1 == show-user ]] && echo yes',
+            'podman': """case "$1" in
+  --version) echo 'podman version 4.9.3' ;;
+  ps) echo "${TEST_CONTAINERS:-}"; exit "${TEST_PS_RC:-0}" ;;
+  volume) [[ $2 == ls ]] || exit 99; echo "${TEST_VOLUMES:-}" ;;
+  *) exit 99 ;;
+esac""",
+        }.items():
+            path = box.bin / name
+            path.write_text('#!/bin/bash\n' + body + '\n', encoding='utf-8')
+            path.chmod(0o755)
+        return box
+
+    def first_pass(self, box, *args, **extra):
+        tool = str(box.bin / 'podman')
+        result = subprocess.run(['bash', str(box.package / 'scripts/install.sh'), '--podman', *args],
+                                env=box.env(TMPDIR=str(box.root), QL_LINGER_DIR=str(box.root / 'linger'),
+                                            QL_QUADLET_BIN=tool, QL_USER_GENERATOR=tool, **extra),
+                                cwd=box.root, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(box.calls('systemd-run'), [])
+        self.assertEqual([c for c in box.calls('systemctl') if 'show-environment' not in c['argv']], [])
+
+    def test_clean_install_starts_with_upload_disabled(self):
+        box = self.setup_home()
+        self.first_pass(box)
+        self.assertEqual(env_value(box.env_text(NODE_ENV), 'TS_NO_LOGS_NO_SUPPORT'), 'true')
+        self.assertEqual(stat.S_IMODE((box.home / NODE_ENV).stat().st_mode), 0o600)
+        code, answer, out = box.settings('get')
+        self.assertEqual((code, answer.get('installed')), (0, False), out)
+        self.assertIs(answer['values']['no_logs'], True)
+        field = next(f for f in answer['fields'] if f['key'] == 'no_logs')
+        self.assertIn('全新安裝', field['description'])
+        self.assertIn('舊設定檔', field['description'])
+
+    def test_repair_or_adoption_keeps_the_legacy_template(self):
+        for marker in ('.config/woow-tailscale/woow-tailscale.env', '.config/woow-tailscale/package-dir',
+                       '.local/share/woow-tailscale/state/old', 'podman/woow-tailscale/state/old',
+                       '.local/state/woow-quadlet/woow-tailscale/manifest',
+                       '.local/state/woow-quadlet/woow-tailscale-migrate/state',
+                       '.config/systemd/user/woow-tailscale.service', '.config/containers/systemd/woow-tailscale.container',
+                       'backups/ts-quadlet-previous/old'):
+            with self.subTest(marker=marker):
+                box = self.setup_home()
+                old = box.home / marker
+                old.parent.mkdir(parents=True)
+                old.write_text('existing\n', encoding='utf-8')
+                self.first_pass(box)
+                self.assertEqual(env_value(box.env_text(NODE_ENV), 'TS_NO_LOGS_NO_SUPPORT'), 'false')
+        for args, extra in [
+            (['--state-dir', '%h/adopted'], {}),
+            ([], {'TEST_CONTAINERS': 'woow-tailscale'}),
+            ([], {'TEST_CONTAINERS': 'woow-tailscale-gateway'}),
+            ([], {'TEST_VOLUMES': 'compose_tailscale-state'}),
+            ([], {'TEST_PS_RC': '125'}),
+        ]:
+            with self.subTest(args=args, extra=extra):
+                box = self.setup_home()
+                self.first_pass(box, *args, **extra)
+                self.assertEqual(env_value(box.env_text(NODE_ENV), 'TS_NO_LOGS_NO_SUPPORT'), 'false')
+
+    def test_recreating_install_env_never_changes_existing_upload_choice(self):
+        for choice in (None, 'false', 'true'):
+            with self.subTest(choice=choice):
+                box = self.setup_home()
+                path = box.home / NODE_ENV
+                path.parent.mkdir(parents=True)
+                original = 'TS_HOSTNAME=office-1\nTS_LOG_LEVEL=warning\n'
+                if choice is not None:
+                    original += f'TS_NO_LOGS_NO_SUPPORT={choice}\n'
+                path.write_text(original, encoding='utf-8')
+                self.first_pass(box)
+                self.assertEqual(box.env_text(NODE_ENV), original)
+
+    def test_upload_setting_round_trip_preserves_the_rest_of_the_node(self):
+        box = Sandbox(self)
+        before = box.env_text(NODE_ENV)
+        self.assertEqual(env_value(before, 'TS_NO_LOGS_NO_SUPPORT'), 'false')
+        for choice in (True, False):
+            code, answer, out = box.settings('apply', stdin=apply_request({'no_logs': choice}))
+            self.assertEqual((code, answer.get('changes'), answer.get('install')), (0, ['no_logs'], False), out)
+            self.assertEqual(box.run_background()[0], 0)
+            self.assertIs(box.settings('get')[1]['values']['no_logs'], choice)
+        self.assertEqual(box.env_text(NODE_ENV), before)
+
+
 class TargetGuard(unittest.TestCase):
     def test_old_env_and_incomplete_installations_cannot_queue_settings(self):
         for missing in ('only-env', 'uninstalled', 'unit', 'manifest'):

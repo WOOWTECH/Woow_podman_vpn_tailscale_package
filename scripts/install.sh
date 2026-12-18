@@ -124,9 +124,35 @@ ql_enable_linger
 ql_lock "$TS_APP"
 
 # ---- 2. the two env files ----------------------------------------------------------------
+# Only a new node gets the private default. A missing env is also possible during
+# repair, upgrade or adoption. In doubt, keep the shared legacy/migration template.
+fresh_node() {
+  local marker prior containers volumes
+  [[ -z $state_dir_opt && $TS_CONTAINER == "$TS_APP" && ! -L $STATE ]] || return 1
+  for marker in "$HOME/.config/$TS_APP" "$HOME/.local/share/$TS_APP" "$HOME/.local/state/$TS_APP" \
+                "$STATE-migrate" "$HOME/podman/$TS_APP/state" "$HOME/backups/$TS_APP" "$HOME"/backups/ts-quadlet-* \
+                "${QL_QUADLET_DIR:-$HOME/.config/containers/systemd}/$TS_APP.container" \
+                "$HOME/.config/systemd/user/$TS_UNIT"; do
+    [[ ! -e $marker && ! -L $marker ]] || return 1
+  done
+  # ql_lock has already created the directory and lock.d on a clean install.
+  prior=$(find "$STATE" -mindepth 1 -maxdepth 1 ! -name lock.d -print -quit) || return 1
+  [[ -z $prior ]] || return 1
+  [[ -z $(ts_legacy_units) ]] || return 1
+  containers=$(podman ps -a --format '{{.Names}}') || return 1
+  volumes=$(podman volume ls --quiet) || return 1
+  [[ $containers != *"$TS_CONTAINER"* && $volumes != *tailscale[-_]state* ]]
+}
+
+node_example=$REPO/config/node/tailscale.env.example
+if ! dry && fresh_node; then
+  cp -- "$node_example" "$WORK/tailscale.env.example"
+  node_example=$WORK/tailscale.env.example
+  ql_env_set "$node_example" TS_NO_LOGS_NO_SUPPORT true
+fi
 ql_env_ensure "$REPO/config/woow-tailscale.env.example" "$TS_INSTALL_ENV"
 created=$QL_ENV_CREATED
-ql_env_ensure "$REPO/config/node/tailscale.env.example" "$TS_NODE_ENV"
+ql_env_ensure "$node_example" "$TS_NODE_ENV"
 created=$((created + QL_ENV_CREATED))
 # The Cockpit settings page (Tools > Applications > Tailscale > Settings) finds this checkout
 # through package-dir and runs scripts/settings.py from it as this account; the fields are in
