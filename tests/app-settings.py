@@ -4,7 +4,7 @@
 Cockpit runs the Tailscale target guard in scripts/settings.py and the unmodified engine
 vendored at scripts/lib/woow_app_settings.py against config/settings.json. This test:
 
-  pins     the engine to the 2.0.4 SHA-256 and checks the package CLI's compatibility
+  pins     the engine to the 2.0.8 SHA-256 and checks the package CLI's compatibility
   checks   config/settings.json with the engine's own validation
   runs     the real commands in a throwaway HOME with fake systemctl, systemd-run and podman on PATH:
              get     the first-install env files and checkout pointer: ok, schema 2, every field, only the
@@ -37,9 +37,9 @@ REPO = Path(__file__).resolve().parent.parent
 ENGINE = REPO / 'scripts/lib/woow_app_settings.py'
 ENTRY = REPO / 'scripts/settings.py'
 MANIFEST = REPO / 'config/settings.json'
-# Woow_cockpit app-settings/VERSIONS: "2.0.4  <sha256>". Keep the local target guard on engine updates.
-ENGINE_VERSION = '2.0.4'
-ENGINE_SHA256 = '496c0dfbe182d2e13b663d3f78d11ef37b161eb131ac05338e9551f75a1d16b5'
+# Woow_cockpit app-settings/VERSIONS: "2.0.8  <sha256>". Keep the local target guard on engine updates.
+ENGINE_VERSION = '2.0.8'
+ENGINE_SHA256 = 'eedf65b0c7780d705c83f6e82c69f56951fe3caf6cc9ff4de63cdc309004e59f'
 
 # ---- this package -------------------------------------------------------------------------------------------------
 APP = 'woow-tailscale'
