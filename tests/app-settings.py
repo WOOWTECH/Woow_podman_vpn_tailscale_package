@@ -39,7 +39,7 @@ ENTRY = REPO / 'scripts/settings.py'
 MANIFEST = REPO / 'config/settings.json'
 # Woow_cockpit app-settings/VERSIONS: "2.0.8  <sha256>". Keep the local target guard on engine updates.
 ENGINE_VERSION = '2.0.8'
-ENGINE_SHA256 = 'a5d934b949ca8d84c9e0505432fc815aba3e5bdd71a2852cb9dc7ac4fdaf5fe0'
+ENGINE_SHA256 = 'eedf65b0c7780d705c83f6e82c69f56951fe3caf6cc9ff4de63cdc309004e59f'
 
 # ---- this package -------------------------------------------------------------------------------------------------
 APP = 'woow-tailscale'
